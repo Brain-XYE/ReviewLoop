@@ -1,0 +1,15 @@
+.mastery{overflow-wrap:anywhere}
+.mastery-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.mastery-grid>div,.mastery .priority{padding:14px;border-radius:12px;background:rgba(20,154,143,.08);font-size:14px}
+.mastery-grid strong{display:block;font-size:24px;margin:6px 0}
+.mastery-grid small{opacity:.8}
+.mastery details{border-top:1px solid #81939342;padding:12px 0}
+.mastery summary{cursor:pointer}
+.mastery summary b{display:inline-block;min-width:7em;text-align:center;font-size:12px;padding:5px;border-radius:8px;background:#8495ad26;margin-right:8px}
+.mastery [data-status="薄弱"]{background:#ef535031}
+.mastery [data-status="已掌握"]{background:#20be8831}
+.mastery [data-status="需巩固"],.mastery [data-status="待复测"]{background:#eda93838}
+.mastery [data-status="证据不足"]{background:#9165ef26}
+.mastery [data-status="已讲未验证"]{background:#509cec30}
+.mastery p{margin:6px 0;line-height:1.6}
+@media(max-width:760px){.mastery-grid{grid-template-columns:repeat(2,1fr)}}

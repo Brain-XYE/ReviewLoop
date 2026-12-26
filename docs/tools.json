@@ -1,0 +1,677 @@
+[
+  {
+    "name": "get_mastery_summary",
+    "description": "当前课程学情、目录、趋势和证据，按 unit 筛选地图，offset 分页。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId"
+      ]
+    }
+  },
+  {
+    "name": "get_weak_topics",
+    "description": "本课薄弱和待复测知识点及依据。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId"
+      ]
+    }
+  },
+  {
+    "name": "record_practice",
+    "description": "只记录独立聊天练习的实答。传 question 或同章 paperId 与 questionId。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "question": {
+          "type": "object"
+        },
+        "paperId": {
+          "type": "string"
+        },
+        "questionId": {
+          "type": "string"
+        },
+        "response": {
+          "type": "string"
+        },
+        "submitted": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "unit",
+        "topic",
+        "requestId",
+        "response",
+        "submitted"
+      ]
+    }
+  },
+  {
+    "name": "list_topic_questions",
+    "description": "按章节和知识点检索题目定位，使用 next 作为下一次 offset。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "unit"
+      ]
+    }
+  },
+  {
+    "name": "generate_chapter_exam",
+    "description": "从本章组卷，缺题按 missing 补带 tags 的 questions。仅用户明确重测才传 retest。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "topics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalPoints": {
+          "type": "number"
+        },
+        "retest": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "unit",
+        "requestId"
+      ]
+    }
+  },
+  {
+    "name": "list_pending_exams",
+    "description": "查看当前课待开考与进行中试卷，返回原卷链接。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId"
+      ]
+    }
+  },
+  {
+    "name": "get_exam_paper",
+    "description": "文字答题时读取已发章测整卷，不含参考答案。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "examId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "examId"
+      ]
+    }
+  },
+  {
+    "name": "submit_text_exam",
+    "description": "用户明确交卷后提交文字整卷。answers 按题号映射 text、selected 或 parts。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "examId": {
+          "type": "string"
+        },
+        "answers": {
+          "type": "object"
+        },
+        "independent": {
+          "type": "boolean"
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "examId",
+        "answers",
+        "confirmed",
+        "requestId"
+      ]
+    }
+  },
+  {
+    "name": "list_courses",
+    "description": "查询已注册课程和当前课程标识。切换与授权请使用课程页。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    }
+  },
+  {
+    "name": "get_course_context",
+    "description": "当前课程摘要、偏好与章节摘要值。可按需分页读文档。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "document": {
+          "enum": [
+            "route",
+            "rules",
+            "legacy",
+            "unitMarkdown"
+          ],
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId"
+      ]
+    }
+  },
+  {
+    "name": "set_preferences",
+    "description": "保存当前课程完整偏好覆盖，只保存明确的长期设置。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overrides": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "requestId",
+        "expectedRevision",
+        "overrides"
+      ]
+    }
+  },
+  {
+    "name": "save_checkpoint",
+    "description": "教学需 expectedRevision 及 resume。补测只更新章节，禁止传主线版本与 resume。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "teaching",
+            "assessment"
+          ]
+        },
+        "expectedUnitDigest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unitMarkdown": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resume": {
+          "type": "object",
+          "properties": {
+            "activeUnit": {
+              "type": "string"
+            },
+            "section": {
+              "type": "string"
+            },
+            "nextAction": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "activeUnit",
+            "section",
+            "nextAction"
+          ]
+        },
+        "confirmedLegacy": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "requestId",
+        "unit",
+        "kind",
+        "expectedUnitDigest",
+        "unitMarkdown"
+      ]
+    }
+  },
+  {
+    "name": "list_studyloop_catalog",
+    "description": "分页列出试卷及对应科目、章节，使用 next 作为下一次 offset。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    }
+  },
+  {
+    "name": "import_question_set",
+    "description": "导入 StudyLoop QuestionSet v1，同 ID 同内容可重试。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "questionSet": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "questionSet"
+      ]
+    }
+  },
+  {
+    "name": "grade_submission",
+    "description": "按取卷返回的自动判分合并其余 results。提交整卷 total，主观题附 steps 或 parts。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "attemptId": {
+          "type": "string"
+        },
+        "gradingId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "total": {
+          "type": "number"
+        },
+        "advice": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attemptId",
+        "gradingId",
+        "code",
+        "results",
+        "total"
+      ]
+    }
+  },
+  {
+    "name": "flag_submission",
+    "description": "记录看不清的题或用户申诉，暂不改分。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "attemptId": {
+          "type": "string"
+        },
+        "gradingId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "questionId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "pending",
+            "appeal"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attemptId",
+        "gradingId",
+        "code",
+        "questionId",
+        "requestId",
+        "kind",
+        "reason"
+      ]
+    }
+  },
+  {
+    "name": "issue_variant",
+    "description": "为本卷失分题发一题同知识点新练习。需先讲解，复测需隔天。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "attemptId": {
+          "type": "string"
+        },
+        "gradingId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "questionId": {
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "practice",
+            "retest"
+          ]
+        },
+        "question": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attemptId",
+        "gradingId",
+        "code",
+        "courseId",
+        "requestId",
+        "questionId",
+        "stage",
+        "question"
+      ]
+    }
+  },
+  {
+    "name": "get_studyloop_submission",
+    "description": "凭成绩页临时授权取已交卷，图片按页读取。",
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "attemptId": {
+          "type": "string"
+        },
+        "gradingId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attemptId",
+        "gradingId",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "save_studyloop_grade",
+    "description": "凭该卷授权保存 GradingResult v1。重复请求使用相同 gradingId。",
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string"
+        },
+        "attemptId": {
+          "type": "string"
+        },
+        "gradingId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "grade": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attemptId",
+        "gradingId",
+        "code",
+        "grade"
+      ]
+    }
+  }
+]

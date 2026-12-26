@@ -1,0 +1,13 @@
+.rlplan{max-width:940px;margin:0 auto;padding:20px 12px 64px;line-height:1.65;overflow-wrap:anywhere}
+.rlplan header,.rlplan article{display:flex;align-items:center;gap:16px;padding:12px 0}
+.rlplan header{justify-content:space-between;flex-wrap:wrap}
+.rlplan h2{margin:0;font-size:26px}
+.rlplan form{background:rgba(58,149,139,.08);padding:8px 20px;border-radius:16px;margin-bottom:16px}
+.rlplan details,.rlplan article{border-top:1px solid #89959c40}
+.rlplan summary{cursor:pointer;font-weight:600;padding:12px 0}
+.rlplan small{display:block;opacity:.78;font-size:13px;margin:3px 0 9px}
+.rlplan strong{flex:none;min-width:76px;color:#269486}
+.rlplan input:not([type=checkbox]),.rlplan textarea{background:transparent;color:inherit;border:1px solid #84919585;border-radius:7px;padding:6px;font:inherit;max-width:100%}
+.rlplan input[type=number]{width:78px}
+.rlplan input[type=checkbox]{width:auto}
+.rlplan textarea{display:block;width:100%;margin:4px 0 12px}

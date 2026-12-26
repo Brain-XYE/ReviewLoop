@@ -1,0 +1,148 @@
+import {chromium} from 'playwright-core'
+import {existsSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {set} from './helpers.mjs'
+
+export function questions(){
+  const make=(q,n)=>({...q,id:'source'+n,prompt:q.type==='single'?('计算 $'+n+'+1$。'):('说明 $'+n+'×3+6$ 的计算顺序并列式。'),tags:['四则运算'],
+    ...(q.type==='single'?{options:[{id:'A',text:String(n)},{id:'B',text:String(n+1)}]}:{}),answer:q.type==='single'?'B':'HIDDEN_KEY',rubric:'HIDDEN_POINTS'})
+  return [...Array.from({length:10},(_,i)=>make(set.exam.questions[0],i+1)),...Array.from({length:5},(_,i)=>make(set.exam.questions[1],i+11))]
+}
+export async function browserFlow({pair,run,courseId,reconnect,onGraded}){
+  const unit='ch-01',args={courseId,unit}
+  const bank=questions()
+  const practice={...args,requestId:'p1',topic:'四则运算',question:bank[0],response:'B',submitted:true}
+  const use=async(name,input)=>{
+    const r=await run(name,input)
+    assert.ok(r && !r.isError,r?.content?.[0]?.text?.slice(0,80))
+    return r.structuredContent
+  }
+  assert.equal((await use('record_practice',practice)).duplicate,false)
+  assert.equal((await use('record_practice',practice)).duplicate,true)
+  assert.ok((await run('record_practice',{...practice,response:'A'})).isError)
+  const partial=await use('generate_chapter_exam',{...args,requestId:'start'})
+  assert.deepEqual(partial.missing,{choices:9,applications:5,topics:[]})
+  const imported=await use('import_question_set',{courseId,questionSet:{...set,exam:{...set.exam,unit,questions:bank.slice(1)}}})
+  assert.ok(imported.url.startsWith('http://127.0.0.1:'))
+  assert.equal((await use('list_topic_questions',{...args,topic:'四则运算'})).total,15)
+  const request={...args,requestId:'start',totalPoints:35}
+  const paper=await use('generate_chapter_exam',request)
+  assert.equal(paper.count,15)
+  assert.equal(paper.status,'ready')
+  assert.ok(!paper.url.includes('pair='))
+  const raw=await use('get_exam_paper',{courseId,examId:paper.examId})
+  assert.equal(raw.questions.filter(q=>q.type==='single').length,10)
+  assert.ok(!JSON.stringify(raw).includes('HIDDEN_'))
+  const executablePath=[process.env.REVIEWLOOP_CHROME,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(f=>f&&existsSync(f))
+  const browser=await chromium.launch({executablePath,headless:true})
+  try{
+    const ctx=await browser.newContext({viewport:{width:1366,height:880}})
+    ctx.setDefaultTimeout(6500)
+    const home=await ctx.newPage()
+    await home.goto(pair)
+    await home.getByRole('heading',{name:'学习仪表盘'}).waitFor()
+    await home.goto(new URL('/#learning',home.url()).href)
+    await home.getByText('待开考',{exact:true}).waitFor()
+    await home.locator('summary').first().click()
+    await home.locator('details .katex').first().waitFor()
+    await home.getByText('B',{exact:true}).first().waitFor()
+    await home.screenshot({path:'.test-data/phase3.png',fullPage:true})
+    const page=await ctx.newPage()
+    await page.goto(paper.url)
+    await page.getByRole('button',{name:'进入答题',exact:true}).click()
+    await page.locator('.choice').nth(1).click()
+    await page.waitForFunction(()=>document.querySelectorAll('.choice')[1]?.getAttribute('aria-pressed')==='true')
+    await page.getByText('已自动保存',{exact:true}).waitFor()
+    const attemptId=page.url().split('/').at(-1)
+    await page.close()
+    await reconnect()
+    const pending=await use('list_pending_exams',args)
+    assert.equal(pending.exams.length,1)
+    assert.equal(pending.exams[0].attemptId,attemptId)
+    const again=await use('generate_chapter_exam',{...args,requestId:'other-thread'})
+    assert.equal(again.examId,paper.examId)
+    assert.equal(again.attemptId,attemptId)
+    const second=await ctx.newPage()
+    await second.goto(again.url)
+    await second.locator('.choice').nth(1).waitFor()
+    assert.equal(await second.locator('.choice').nth(1).getAttribute('aria-pressed'),'true')
+    assert.ok(!(await second.locator('body').innerText()).includes('HIDDEN_'))
+    const text={courseId,requestId:'other',examId:paper.examId,answers:{},confirmed:true}
+    assert.ok((await run('submit_text_exam',text)).isError)
+    await second.getByRole('button',{name:'交卷',exact:true}).click()
+    await second.getByLabel('本卷实答均独立完成',{exact:false}).check()
+    await second.getByRole('button',{name:'确认交卷',exact:true}).click()
+    await second.getByRole('heading',{name:'导出答卷',exact:true}).waitFor()
+    assert.equal((await use('list_pending_exams',args)).exams.length,0)
+    assert.equal((await use('generate_chapter_exam',{...args,requestId:'once'})).status,'submitted')
+    const retest=await use('generate_chapter_exam',{...args,requestId:'second',retest:true})
+    assert.notEqual(retest.examId,paper.examId)
+    assert.equal((await use('generate_chapter_exam',{...args,requestId:'second',retest:true})).examId,retest.examId)
+    const submit={...text,requestId:'text-submit',examId:retest.examId,independent:true,answers:{q1:{selected:['B']},q2:{selected:['A']},q3:{selected:['A']},q11:{text:'先乘后加'}}}
+    assert.ok((await run('submit_text_exam',{...submit,confirmed:false})).isError)
+    assert.ok((await run('submit_text_exam',{...submit,answers:{q1:{selected:['Z']}}})).isError)
+    assert.equal((await use('submit_text_exam',submit)).duplicate,false)
+    assert.equal((await use('submit_text_exam',submit)).duplicate,true)
+    assert.equal((await use('list_pending_exams',args)).exams.length,0)
+    const submitted=await use('submit_text_exam',submit)
+    await second.goto(submitted.url)
+    await second.getByText('授权本卷',{exact:true}).click()
+    const auth=JSON.parse(await second.getByLabel('本卷授权').inputValue())
+    const {grading}=await use('get_studyloop_submission',auth)
+    assert.deepEqual(grading.review,['q11'])
+    assert.equal(grading.auto[0].score,2)
+    const note={...auth,questionId:'q11',kind:'pending',requestId:'unclear',reason:'请确认作答内容'}
+    for(const duplicate of [false,true])assert.equal((await use('flag_submission',note)).duplicate,duplicate)
+    const r={questionId:'q11',score:2,steps:[{label:'顺序',points:2,score:2,feedback:'先乘后加正确'},
+      {label:'代入',points:1,score:0,feedback:'结合题设列式'}],errorTypes:['审题错误'],weakTags:['四则运算'],
+      explanation:'先把两个乘数相乘，再加上常数。',deductions:'缺代入式'}
+    const gradingArgs={...auth,total:4,results:[r]}
+    for(const input of [{total:5},{results:[]},{results:[{...r,steps:r.steps.slice(1)}]}])
+      assert.ok((await run('grade_submission',{...gradingArgs,...input})).isError)
+    for(const duplicate of [false,true])assert.equal((await use('grade_submission',gradingArgs)).duplicate,duplicate)
+    const report=await use('get_mastery_summary',{courseId})
+    assert.equal(report.score,44)
+    await onGraded?.()
+    assert.equal(report.overall.count,4)
+    assert.equal(report.mastered,0)
+    assert.ok(!JSON.stringify(report).includes('HIDDEN_'))
+    const weak=await use('get_weak_topics',args)
+    assert.equal(weak.topics[0].status,'薄弱')
+    assert.equal(weak.topics[0].losses,3)
+    assert.ok((await run('get_weak_topics',{courseId:'other'})).isError)
+    await home.goto(new URL('/#home',home.url()).href)
+    await home.getByRole('button',{name:/知识点地图/}).click()
+    await home.locator('.mastery summary').filter({hasText:'四则运算'}).click()
+    await home.locator('.mastery summary').filter({hasText:'实答分析'}).click()
+    await home.locator('.mastery').getByText(/独立异题/).first().waitFor()
+    await home.setViewportSize({width:1250,height:1550})
+    await home.evaluate(()=>window.scrollTo(0,0))
+    await home.locator('.mastery').screenshot({path:'.test-data/phase5.png'})
+    await use('flag_submission',{...note,requestId:'appeal',kind:'appeal',reason:'请复核代入分'})
+    await second.reload()
+    await second.getByText(/评分申诉/).waitFor()
+    await second.getByRole('button',{name:'批改与订正'}).nth(10).click()
+    await second.getByText('先乘后加正确').waitFor()
+    assert.equal(await second.locator('select[aria-label="订正状态"] option[value="已掌握"]').count(),0)
+    await second.locator('textarea').first().fill('先算 11×3=33，再加 6 得 39。')
+    await second.getByText('保存订正',{exact:true}).click()
+    await second.getByText('已保存订正版本。').waitFor()
+    await second.setViewportSize({width:1366,height:1400})
+    await second.evaluate(()=>window.scrollTo(0,0))
+    await second.screenshot({path:'.test-data/phase4.png'})
+    const after=await use('get_studyloop_submission',auth)
+    assert.match(after.grading.corrections[0].text,/39/)
+    assert.match(after.grading.reteach.find(x=>x.questionId==='q11').action,/题设/)
+    const variant={...auth,questionId:'q11',requestId:'variant1',stage:'practice',
+      question:{...bank[0],prompt:'先乘后加：2+3×2 等于多少？',options:[{id:'A',text:'10'},{id:'B',text:'8'}]}}
+    const exercise=await use('issue_variant',variant)
+    assert.equal((await use('issue_variant',variant)).examId,exercise.examId)
+    assert.equal((await use('generate_chapter_exam',{...args,requestId:'resume'})).examId,retest.examId)
+    const done=await use('submit_text_exam',{...text,requestId:'redo',examId:exercise.examId,answers:{q1:{selected:['B']}}})
+    await second.goto(done.url)
+    await second.getByText('授权本卷',{exact:true}).click()
+    const againAuth=JSON.parse(await second.getByLabel('本卷授权').inputValue())
+    await use('grade_submission',{...againAuth,total:2,results:[]})
+    assert.ok((await run('issue_variant',{...variant,stage:'retest',requestId:'early',question:{...bank[1]}})).isError)
+  }finally{await browser.close()}
+}

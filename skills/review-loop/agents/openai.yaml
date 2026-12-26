@@ -1,0 +1,4 @@
+interface:
+  display_name: "ReviewLoop 教学"
+  short_description: "读取当前课程路线、五档教学偏好与停点，接续复习。"
+  default_prompt: "请用 $review-loop 核对当前课程，继续复习。"

@@ -1,0 +1,11 @@
+/audit/
+/node_modules/
+/dist/
+/.runtime/
+/.local/
+/.test-data/
+/HANDOFF.md
+*.log
+*.db*
+/docs/*_INTERNAL.md
+/release/

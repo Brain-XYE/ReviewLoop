@@ -1,0 +1,17 @@
+ReviewLoop 1.0.0 · Windows x64
+将整个压缩包解压到本地短路径。双击 Install.cmd，完成后在打开的程序目录双击 Start.cmd。浏览器自动配对，保持命令窗口打开，退出请按 Ctrl+C。
+下次按 Win+R，输入 %LOCALAPPDATA%\ReviewLoop\app 打开程序目录。可为 Start.cmd 创建桌面快捷方式。
+从首页打开图论示例，或登记独立课程目录。不要把课程、个人文件或资料放在 app 内，升级会替换整个 app。AI 教学可选，见程序目录 Codex.txt。
+升级请先关闭服务和 Codex，再运行新包 Install.cmd。data 自动备份至同级 backups，不含外部课程文件，请另行备份课程。开发版 .local 不自动迁移。
+卸载前按 Codex.txt 撤回手动配置，关闭服务及 Codex，运行解压包 Uninstall.cmd。保留 data 和 backups，重新安装可继续使用。
+程序和数据位于 %LOCALAPPDATA%\ReviewLoop。若需恢复，停服后将 data 改名保留，把选定的数字备份文件夹复制到同级并改名为 data。
+
+首次试用请用独立的测试课程副本。先试做示例卷，中途关闭并重开，核对续答、交卷、评分和错题订正。切换课程后检查题库、进度和偏好是否独立。
+网页备份只含当前学习库，不能替代停服后复制整个 data 和外部课程的 .review。图片损坏可尝试导入内容一致的备份。遇到冲突、缺库或分数异常，先停止写入并保留现场。
+反馈请记录版本、Windows 版本、浏览器、匿名操作步骤、预期与实际结果、出现次数、重启后是否恢复。请勿附上真实课程、答卷、备份、个人路径、配对链接或授权码。程序不会自动提交反馈。
+
+
+
+解压目录 app/docs 下的 INSTALL.md、MANUAL.md 和 MCP.md 分别说明安装、使用和插件接入。示例在解压目录 examples/river，请先复制到个人学习目录。版本记录见 app/CHANGELOG.md。
+
+ReviewLoop 自主开发部分及本项目复用、改编的 review-mode v1.1.1 内容采用 MIT 许可证，Copyright (c) 2026 Brain-XYE。安装后可在 app 中查看 LICENSE、LICENSE.StudyLoop、THIRD_PARTY_NOTICES.txt、LICENSE.Node 和 LICENSE.KaTeX-Fonts。复制教学技能时请保留其中的 LICENSE。

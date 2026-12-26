@@ -1,0 +1,38 @@
+{
+  "name": "reviewloop",
+  "version": "1.0.0",
+  "description": "ReviewLoop 本地学习工作台",
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "package:win": "npm run build && node packaging/build.mjs",
+    "build": "tsc --noEmit && vite build && vite build --ssr src/local.ts --outDir .runtime",
+    "start": "node server/start.mjs",
+    "mcp": "node server/mcp.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "katex": "0.16.47",
+    "micromark": "4.0.2",
+    "micromark-extension-gfm": "3.0.0",
+    "micromark-extension-math": "3.1.0",
+    "fflate": "0.8.3",
+    "lucide-react": "0.577.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/katex": "0.16.8",
+    "typescript": "5.9.3",
+    "vite": "8.3.0",
+    "playwright-core": "1.62.1",
+    "rolldown": "1.2.9"
+  }
+}
