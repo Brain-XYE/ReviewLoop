@@ -1,6 +1,10 @@
 # ReviewLoop 1.0.0
 
-Windows x64 单用户复习工作台。用课程资料确定路线，按章练习，保存答卷、评分和订正，再根据剩余时间调整复习计划。当前为本地候选版，尚未公开发布。
+Windows x64 单用户复习工作台。用课程资料确定路线，按章练习，保存答卷、评分和订正，再根据剩余时间调整复习计划。
+
+**[下载 Windows x64 安装包](https://github.com/Brain-XYE/ReviewLoop/releases/download/v1.0.0/ReviewLoop-1.0.0-win-x64.zip)** · [SHA-256 校验值](https://github.com/Brain-XYE/ReviewLoop/releases/download/v1.0.0/SHA256SUMS.txt) · [v1.0.0 发布说明](https://github.com/Brain-XYE/ReviewLoop/releases/tag/v1.0.0)
+
+安装包内含 Node.js，无需另装。请先核对 SHA-256，完整解压后运行 Install.cmd。当前安装包未签名。
 
 ![首次启动的学习仪表盘](docs/home.png)
 
