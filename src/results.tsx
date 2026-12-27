@@ -1,4 +1,6 @@
-import { local } from './storage'
+import {Teacher} from './teacher'
+import {BackToLesson} from './classroom'
+import { local, courseName, loadState } from './storage'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, Clipboard, FileCheck2, FileJson, History, Pencil, RotateCcw, Upload } from 'lucide-react'
 import { useApp } from './context'
@@ -18,6 +20,43 @@ function gradeTemplate(attempt: Attempt): Grade {
   })
 }
 
+function GradingSettings(){
+  const {toast,setState}=useApp()
+  const [enabled,setEnabled]=useState<boolean>()
+  const [busy,setBusy]=useState(false)
+  const [preview,setPreview]=useState<{token:string;rows:{attemptId:string;title:string;score:number}[]}>()
+  async function access(enabled?:boolean){
+    try{setEnabled((await local<{enabled:boolean}>('inbox-access',{enabled})).enabled)}
+    catch(e){toast(formatError(e),true)}
+  }
+  useEffect(()=>{if(courseName)void access()},[])
+  async function backfill(token?:string){
+    setBusy(true)
+    try{
+      if(!token)setPreview(await local<NonNullable<typeof preview>>('backfill',{action:'preview'}))
+      else {
+        const result=await local<{count:number;file:string}>('backfill',{action:'apply',confirmed:true,token})
+        setPreview(undefined)
+        setState(await loadState(false))
+        toast('已补批 '+result.count+' 份。资料库备份文件 '+result.file)
+      }
+    }catch(e){setPreview(undefined);toast(formatError(e),true)}
+    finally{setBusy(false)}
+  }
+  return <section className="card flow">
+    {courseName && <label><input type="checkbox" checked={!!enabled} disabled={enabled===undefined}
+      onChange={e=>void access(e.target.checked)}/> 允许已连接的 AI 读取「{courseName}」学习摘要和失分题文字</label>}
+    {courseName && <p className="meta">取消勾选即可撤销。原始作答、图片和写分仍需单卷授权。</p>}
+    <div className="actions wrap"><button className="btn" disabled={busy} onClick={()=>void backfill()}>预览历史客观卷补批</button></div>
+    {preview && <div className="part flow"><strong>可补批 {preview.rows.length} 份</strong>
+      {preview.rows.map(r=><p key={r.attemptId}>{r.title} · {r.attemptId} · {r.score} 分</p>)}
+      {!!preview.rows.length && <><p>在本机资料库保存含答卷和图片的完整学习备份，再为以上答卷写入成绩。请妥善保管备份。</p>
+        <button className="btn primary" disabled={busy} onClick={()=>void backfill(preview.token)}>确认备份并补批</button></>}
+      <button className="btn" disabled={busy} onClick={()=>setPreview(undefined)}>关闭预览</button>
+    </div>}
+  </section>
+}
+
 export function ResultsPage({ attemptId, tab }: { attemptId?: string; tab: string }) {
   const { state, go } = useApp()
   const [subject, filterSubject] = useState('')
@@ -28,6 +67,7 @@ export function ResultsPage({ attemptId, tab }: { attemptId?: string; tab: strin
   if (current?.submittedAt) return <AttemptResults key={current.id} attempt={current} initial={tab} />
   return <>
     <div className="page-title"><div><h1>成绩与批改</h1><p>查看交卷记录，导入批改，追踪每次评分。</p></div></div>
+    <GradingSettings/>
     <section className="card flow">
       <div className="toolbar wrap"><h2>答卷记录</h2><div className="actions">
         <select aria-label="筛选科目" value={subject} onChange={e => filterSubject(e.target.value)}><option value="">全部科目</option>{state.subjects.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select>
@@ -52,6 +92,8 @@ export function ResultsPage({ attemptId, tab }: { attemptId?: string; tab: strin
 function AttemptResults({ attempt, initial }: { attempt: Attempt; initial: string }) {
   const { state, apply, go, toast } = useApp()
   const grades = state.grades.filter(g => g.attemptId === attempt.id)
+  const [codex,bind]=useState('')
+  useEffect(()=>{if(!courseName||grades.length)return;void local<{courseId:string;agent:{provider:string}}>('classroom',{action:'list'}).then(r=>{if(r.agent.provider)bind(r.courseId)}).catch(()=>{})},[attempt.id])
   const [authorization,setAuthorization]=useState('')
   const [selected, setSelected] = useState('')
   const grade = grades.find(g => g.gradingId === selected) ?? grades.at(-1)
@@ -87,10 +129,10 @@ function AttemptResults({ attempt, initial }: { attempt: Attempt; initial: strin
     finally { setBusy(false) }
   }
   return <>
-    <div className="page-title"><div><button className="text-button back" onClick={() => go('results')}><ArrowLeft size={16} />全部答卷</button><h1>{attempt.snapshot.exam.title}</h1><p>{attempt.snapshot.subject.name} / {attempt.snapshot.section.name} · {formatDate(attempt.submittedAt!)} 交卷</p></div>
+    <div className="page-title"><div><button className="text-button back" onClick={() => go('results')}><ArrowLeft size={16} />全部答卷</button><BackToLesson attempt={attempt}/><h1>{attempt.snapshot.exam.title}</h1><p>{attempt.snapshot.subject.name} / {attempt.snapshot.section.name} · {formatDate(attempt.submittedAt!)} 交卷</p></div>
       <button className="btn" onClick={() => go('attempt/' + attempt.id)}>查看原答卷<ChevronRight size={16} /></button></div>
     <section className="card flow">
-      <div className="section-head"><p>仅授权本卷给 Codex 取卷与写分，15 分钟有效。重新授权会使旧码失效。</p>
+      <div className="section-head"><p>{grade ? "已有成绩。仅在需要取原卷或重批时授权。" : "可手动评分，或授权 AI 取本卷与写分。"}15 分钟有效。重新授权会使旧码失效。</p>
         <button className="btn" onClick={async()=>{
           try{
             const grant=await local('grant',{attemptId:attempt.id})
@@ -98,6 +140,7 @@ function AttemptResults({ attempt, initial }: { attempt: Attempt; initial: strin
           }catch(e){toast(formatError(e),true)}
         }}>授权本卷</button>
       </div>
+      {codex&&!grade&&<Teacher key={attempt.id} courseId={codex} attemptId={attempt.id}/>}
       {authorization && <label className="field">仅发送到要批改的对话，请勿公开
         <input readOnly aria-label="本卷授权" value={authorization} onFocus={e=>e.target.select()}/>
       </label>}
@@ -156,10 +199,19 @@ function AttemptResults({ attempt, initial }: { attempt: Attempt; initial: strin
 
 function ManualGrade({ attempt, previous, onSave, close, error, busy }: { attempt: Attempt; previous?: Grade; onSave: (grade: Grade) => void; close: () => void; error: string; busy: boolean }) {
   const [draft, setDraft] = useState<Grade>(() => ({ ...gradeSchema.parse(previous ?? gradeTemplate(attempt)), gradingId: id(), gradedBy: '手动评分' }))
+  const [loading,setLoading]=useState(!previous)
+  useEffect(()=>{
+    if(previous)return
+    void local<{items:{questionId:string;score:number}[]}>('provisional',{attemptId:attempt.id}).then(({items})=>{
+      setDraft(d=>({...d,results:d.results.map(r=>({...r,score:items.find(i=>i.questionId===r.questionId)?.score??0}))}))
+    }).catch(()=>setWarning('无法预填，请逐题核对。')).finally(()=>setLoading(false))
+  },[])
+  const [warning,setWarning]=useState('')
+  if(loading)return <Modal title="手动评分" close={close}><p>正在读取客观题分数…</p></Modal>
   const update = (id: string, change: (r: Grade['results'][number]) => Grade['results'][number]) => setDraft(d => ({ ...d, results: d.results.map(r => r.questionId === id ? change(r) : r) }))
   return <Modal title="手动评分" close={close} wide>
     <form className="flow" onSubmit={e => { e.preventDefault(); onSave(draft) }}>
-      <p className="muted">保存会创建一个新的评分版本。</p>
+      <p className="muted">{warning}保存会创建一个新的评分版本。</p>
       {attempt.snapshot.exam.questions.map((q, i) => {
         const r = draft.results.find(result => result.questionId === q.id)!
         const answered = isAnswered(attempt.answers[q.id])

@@ -1,3 +1,4 @@
+import {BackToLesson} from './classroom'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Bookmark, Check, ChevronLeft, Clock3, Clipboard, Download, FileJson, FileText, Flag, Image, Printer, Send, X } from 'lucide-react'
 import { createPortal } from 'react-dom'
@@ -167,7 +168,7 @@ export function AttemptPage({ attempt }: { attempt: Attempt }) {
       const saved = next.attempts.find(a => a.id === attempt.id)!
       if (delivery && saved.delivery?.gradingId === delivery.gradingId) {
         void sendForReview(saved,apply,'confirm').catch(e=>toast(formatError(e),true))
-      } else toast('已交卷。可以导出答卷或手动批改。')
+      } else toast(latestGrade(next,attempt.id)?'已交卷，本地判分完成。':'已交卷。可以导出答卷或手动批改。')
       if (!inPanel && document.fullscreenElement) void document.exitFullscreen().catch(()=>undefined)
     } catch (error) { setFailure(formatError(error)) }
     finally { setWorking(false) }
@@ -201,6 +202,8 @@ export function AttemptPage({ attempt }: { attempt: Attempt }) {
       change={images=>changeAnswer(a=>patch(a,{images}))}/>
   }
   return <>
+    <BackToLesson attempt={attempt}/>
+    {attempt.submittedAt && !graded && <button className="btn primary" onClick={()=>go('results/'+attempt.id)}>查看暂定分与授权批改</button>}
     {attempt.submittedAt && <AnswerExport attempt={attempt}/>}
     <section className={'exam-sheet' + (attempt.submittedAt ? ' submitted' : '')} aria-label="试卷作答">
       <div className="exam-heading">

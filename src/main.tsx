@@ -1,3 +1,4 @@
+import { LessonPage } from './classroom'
 import { LearningPage } from './learning'
 import { CoursesPage } from './courses'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -25,39 +26,27 @@ import './v3.css'
 import './welcome.css'
 
 const groups = [
-  { title: '学习工作台', links: [
-    { path: 'home', name: '学习仪表盘', icon: LayoutDashboard },
-    { path: 'planner', name: '复习计划', icon: CalendarDays },
-    { path: 'courses', name: '我的课程', icon: BookOpen },
-    { path: 'learning', name: '练习与考试', icon: FileCheck2 },
-    { path: 'library', name: '科目与试卷', icon: BookOpen },
-    { path: 'import', name: '题目导入', icon: Import },
-    ...(hosted ? [{ path: 'cloud', name: '聊天导入', icon: CloudDownload }] : []),
-    { path: 'results', name: '成绩与批改', icon: FileCheck2 },
-    { path: 'wrongs', name: '错题本', icon: NotebookPen },
-    { path: 'analysis', name: '学习分析', icon: ChartNoAxesCombined },
-  ] }, { title: '数据与设置', links: [
-    { path: 'batch', name: '批量导出', icon: ArrowDownToLine },
-    { path: 'protocol', name: 'AI 对接协议', icon: CircleHelp },
-    { path: 'settings', name: '设置与备份', icon: Settings },
-  ] },
+  {title:'首页',links:[{path:'home',name:'学习仪表盘',icon:LayoutDashboard}]},
+  {title:'课程',links:[{path:'courses',name:'我的课程',icon:BookOpen}]},
+  {title:'课堂',links:[{path:'learning',name:'课堂练习与记录',icon:FileCheck2}]},
+  {title:'考试',links:[
+    {path:'library',name:'科目与试卷',icon:BookOpen},
+    {path:'import',name:'题目导入',icon:Import},
+    ...(hosted ? [{path:'cloud',name:'聊天导入',icon:CloudDownload}]:[]),
+    {path:'results',name:'成绩与批改',icon:FileCheck2},
+    {path:'batch',name:'批量导出',icon:ArrowDownToLine},
+  ]},
+  {title:'复习',links:[
+    {path:'wrongs',name:'错题本',icon:NotebookPen},
+    {path:'analysis',name:'学习分析',icon:ChartNoAxesCombined},
+    {path:'planner',name:'复习计划',icon:CalendarDays},
+  ]},
+  {title:'设置',links:[
+    {path:'settings',name:'设置与备份',icon:Settings},
+    {path:'protocol',name:'AI 对接协议',icon:CircleHelp},
+  ]},
 ]
 const currentRoute = () => location.hash.slice(1) || (inPanel ? 'panel' : 'home')
-
-function Welcome({go}:{go:(path:string)=>void}){
-  const [hidden,hide]=useState(()=>{try{return localStorage.getItem('rl-welcome')==='done'}catch{return false}})
-  if(hidden)return null
-  return <section className="rl-welcome">
-    <header><h2>第一次使用 ReviewLoop</h2>
-      <button className="text-button" onClick={()=>{hide(true);try{localStorage.setItem('rl-welcome','done')}catch{}}}>收起引导</button>
-    </header>
-    <p>可直接试做示例卷，交卷后到「成绩与批改」查看答卷。接入自己的课程时，先登记独立文件夹，再设置考试日期。</p>
-    <div><button className="btn primary" onClick={()=>go('library/discrete-math')}>打开图论示例</button>
-      <button className="btn" onClick={()=>go('courses')}>登记课程</button>
-      <button className="btn" onClick={()=>go('planner')}>安排复习</button></div>
-    <small>本地做题无需登录。使用 AI 教学时，请先按安装目录中的 Codex.txt 连接 Codex。</small>
-  </section>
-}
 
 function App() {
   const [state, setState] = useState<State>()
@@ -154,7 +143,7 @@ function App() {
       void apply(s=>expireAttempts(s,outgoing)).then(next=>{
         for(const id of outgoing) {
           const attempt=next.attempts.find(a=>a.id===id)
-          if (attempt) void sendForReview(attempt,apply).catch(e=>toast(formatError(e),true))
+          if (attempt?.delivery) void sendForReview(attempt,apply).catch(e=>toast(formatError(e),true))
         }
       }).catch(e=>toast(formatError(e),true))
     },Math.min(2147483647, Math.max(1, delay)))
@@ -167,12 +156,13 @@ function App() {
   const params = new URLSearchParams(query)
   const attempt = state.attempts.find(a => a.id === first)
   const question = attempt?.snapshot.exam.questions.find(q => q.id === second)
-  const activePages: Record<string, string> = {
+  const activePages: Record<string, string> = {lesson:'learning',
     attempt: attempt?.submittedAt ? 'results' : 'library',
     print: 'results',
     review: 'wrongs',
   }
   const active = activePages[page] ?? page
+  const section=groups.find(g=>g.links.some(l=>l.path===active))
   const currentLink = groups.flatMap(group => group.links).find(link => link.path === active)
   const navName = page === 'attempt' ? (attempt?.submittedAt ? '查看答卷' : '正在作答') : currentLink?.name ?? '学习工作台'
   const missing = <Empty title="没有找到这条记录" text="可以返回题库或成绩页面。"><button className="btn" onClick={() => go('home')}><ArrowLeft size={16} />返回首页</button></Empty>
@@ -180,8 +170,9 @@ function App() {
   switch (page) {
     case 'panel': content = inPanel ? <PanelHome/> : missing; break
     case 'planner': content = <Planner />; break
-    case 'home': content = <Dashboard today={today} />; break
-    case 'courses': content=<CoursesPage/>; break
+    case 'home': content = <Dashboard key={route} today={today} />; break
+    case 'courses': content=<CoursesPage key={route} register={params.has('register')} editRoute={params.has('route')}/>; break
+    case 'lesson': content=<LessonPage key={route} lessonId={first} params={params}/>; break
     case 'learning': content=<LearningPage/>; break
     case 'library': content = <LibraryPage initialSubject={first} initialPaper={params.get('paper')} key={route} />; break
     case 'import': content = <ImportPage params={params} key={route} />; break
@@ -251,7 +242,14 @@ function App() {
           {pendingWarning && !writing && <p className="sync-issue" role="alert">{pendingWarning}</p>}
           {outdated && !writing && <p className="sync-issue">面板已有新版。请关闭旧面板，在原聊天重新打开 ReviewLoop。已保存的答卷无需重交。</p>}
           {review.issue && !writing && <div className="sync-issue"><span>批改同步暂不可用 · {review.issue}</span><button className="text-button" onClick={()=>void review.sync()}>重试</button></div>}
-          {page==='home' && !inPanel && !state.attempts.length && state.papers.some(p=>p.demo) && <Welcome go={go}/> }
+          {!inPanel && !writing && !['attempt','print','review'].includes(page) && <>
+            <nav aria-label="学习分区" className="rl-sections">{groups.map(g=><a key={g.title} href={'#'+g.links[0].path}
+              aria-current={g===section?'page':undefined}>{g.title}</a>)}</nav>
+            {section && section.links.length>1 && <nav aria-label="分区功能" className="rl-tabs">
+              {section.links.map(l=><a key={l.path} href={'#'+l.path} aria-current={active===l.path?'page':undefined}>{l.name}</a>)}
+              {section.title==='考试' && <a href="#learning">章测与续答</a>}
+            </nav>}
+          </>}
           {content}
         </main>
       </div>

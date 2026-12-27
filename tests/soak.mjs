@@ -37,6 +37,7 @@ const init=store.load()
 const sets=Array.from({length:250},(_,i)=>questionSetSchema.parse({...set,exam:{...set.exam,id:'exam'+i,unit,
   questions:Array.from({length:20},(_,n)=>({...set.exam.questions[0],id:'q'+n,prompt:'求 '+i+' + '+n+' 的值',answer:'B'}))}}))
 const state=installQuestionSets(init.state,sets)
+const imported=store.commit({...init,id:randomUUID(),state})
 const snapshot=snapshotOf(state,state.papers.at(-1))
 const png=readFileSync('tests/handwriting.png'),images=[]
 for(let i=0;i<730;i++){
@@ -51,7 +52,7 @@ for(let i=0;i<730;i++){
     startedAt:stamp,updatedAt:stamp,submittedAt:stamp,elapsedMs:30000})
 }
 const elapsed=performance.now()
-store.commit({...init,id:randomUUID(),state,images})
+store.commit({...imported,id:randomUUID(),state,images})
 store.close()
 store=openStore(root)
 const backup=store.backup()

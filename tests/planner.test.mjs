@@ -23,7 +23,7 @@ test('三科期末周 · 浏览器排程、实答评分、换课与重启', {tim
   page.setDefaultTimeout(6000)
   await page.goto(s.pair)
   await page.locator('#show-sidebar').click()
-  await page.locator('a[href*="planner"]').click()
+  await page.locator('#navigation a[href*="planner"]').click()
   for(const [i,id] of ids.entries()){
     await page.locator('[name="'+id+'date"]').fill(new Date(Date.parse(initial.today)+[2,3,3][i]*86400000).toISOString().slice(0,10))
     const topic=['二叉树','电场','四则运算'][i]

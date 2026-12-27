@@ -24,3 +24,44 @@
   .rl-welcome .btn{flex:1 1 9rem;min-height:44px}
   .mastery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.rl-sections,.rl-tabs,.rl-today,.rl-today a,.rl-welcome li a{display:flex;align-items:center}
+.rl-sections{gap:6px;margin:-6px 0 22px;border-bottom:1px solid var(--border)}
+.rl-sections a,.rl-tabs a{color:var(--muted);font-size:.93rem;font-weight:550;padding:10px 20px;text-align:center}
+.rl-sections a{border-bottom:3px solid transparent}
+.rl-sections [aria-current]{border-color:var(--primary);color:var(--primary)}
+.rl-sections a:hover,.rl-tabs a:hover,.rl-tabs [aria-current]{background:var(--select);color:var(--primary)}
+.rl-tabs{gap:4px;flex-wrap:wrap;margin:-8px 0 20px}
+.rl-tabs a{padding:7px 12px;border-radius:6px;font-size:.875rem}
+.app .rl-next{margin-bottom:0;border-bottom:none;padding:3px 0 14px}
+.rl-next .welcome-copy p{white-space:normal;overflow-wrap:anywhere}
+.rl-next h2,.rl-today,.rl-welcome{overflow-wrap:anywhere}
+.rl-next textarea{width:100%;margin-top:12px}
+.rl-today{justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px;font-size:.9rem}
+.rl-today a,.rl-welcome a,.rl-welcome .text-button{color:var(--primary);gap:6px}
+.rl-today svg{flex-shrink:0}
+.app .rl-welcome{background:var(--surface);color:var(--text);border:1px solid var(--border);padding:20px 24px}
+.rl-welcome ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;padding:0;gap:20px;margin:20px 0}
+.rl-welcome li a{gap:10px;color:var(--text);font-weight:600}
+.rl-welcome li span{display:grid;place-items:center;color:var(--primary);background:var(--select);width:26px;height:26px;border-radius:50%;font-size:.85rem}
+.rl-welcome li.complete{display:block}
+.rl-welcome li.complete span{background:var(--teal-bg);color:var(--teal-text)}
+.rl-welcome li small{margin:6px 0 0 36px;color:var(--muted)}
+.rl-welcome>div{border-top:1px solid var(--border);padding-top:14px;gap:20px;font-size:.88rem}
+@media(max-width:760px){
+ .rl-sections{gap:0;justify-content:space-between;margin-bottom:16px}
+ .rl-sections a{padding:10px 2px;flex:1;font-size:.88rem}
+ .rl-tabs a{padding:7px 8px}
+ .app .rl-welcome{padding:16px}
+ .rl-welcome ol{grid-template-columns:1fr;gap:14px;margin:14px 0}
+ .rl-welcome>div{gap:12px}
+ .app .rl-next .actions,.app .rl-next .btn{width:100%}
+ .app .rl-next .btn{min-height:44px}
+}
+
+.main-content>.rl-sections{margin-bottom:4px}
+.main-content>.rl-tabs{margin:0 0 4px}
+.main-content>.rl-today{margin:-8px 0 2px}
+.main-content>.rl-welcome{margin-bottom:0}
+.app .rl-next{padding-bottom:4px}
+.rl-welcome header .actions{gap:16px}

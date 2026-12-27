@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { Check, Clipboard, ExternalLink, Maximize2, Minimize2, RefreshCw, Send } from 'lucide-react'
 import { type Apply, useApp } from './context'
-import { account, getImages, loadState } from './storage'
+import { local, account, getImages, loadState } from './storage'
 import {
   type Attempt, type Delivery, type State, type StoredGrade, checkGrade, formatError, id,
   imageRefs, imageUrl, latestGrade, sameRecord, sum, gradeSchema,
@@ -258,6 +258,14 @@ export function ReviewStatus({attempt,onManual}:{attempt:Attempt;onManual?:()=>v
   const {state,apply,go,toast}=useApp()
   const [busy,setBusy]=useState(false)
   const grade=latestGrade(state,attempt.id)
+  const [partial,setPartial]=useState<{score:number;max:number;pending:number}>()
+  useEffect(()=>{
+    let active=true
+    setPartial(undefined)
+    if(attempt.submittedAt && !grade)void local<{score:number;max:number;pending:number}>('provisional',{attemptId:attempt.id})
+      .then(data=>{if(active)setPartial(data)}).catch(e=>toast(formatError(e),true))
+    return ()=>{active=false}
+  },[attempt.id,attempt.submittedAt,grade?.gradingId])
   const delivery=attempt.delivery
   const phase=delivery?.phase
   const send = async () => {
@@ -292,7 +300,7 @@ export function ReviewStatus({attempt,onManual}:{attempt:Attempt;onManual?:()=>v
     : readyToSend ? '答卷已保存。点「发送到当前聊天」即可批改，无需重新交卷。'
     : delivery?.reason || (!working && phase && phase!=='graded' ? '操作可能已中断。请先查询结果，再决定是否重试。' : '')
   return <section className="review-bar" aria-label="批改进度">
-    <div className="grow" role="status"><strong>{status}</strong>{reason && <p className="meta">{reason}</p>}{attempt.chatSource?.url && <SourceLabel attempt={attempt}/>}</div>
+    <div className="grow" role="status"><strong>{partial?.max && partial.pending ? `客观部分 ${partial.score}/${partial.max}，另有 ${partial.pending} 题待批` : status}</strong>{reason && <p className="meta">{reason}</p>}{attempt.chatSource?.url && <SourceLabel attempt={attempt}/>}</div>
     <div className="actions wrap">
       {canSync && !blocked && (!delivery || phase!=='ready' || readyToSend) &&
         <button className={readyToSend?'btn primary small':'btn small'} disabled={working} onClick={send}><Send size={15}/>{delivery ? phase==='ready' ? '发送到当前聊天' : '重试批改' : '同步并请求批改'}</button>}

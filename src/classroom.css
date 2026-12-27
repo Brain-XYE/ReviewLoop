@@ -1,0 +1,24 @@
+.lesson-layout{display:grid;grid-template-columns:minmax(190px,25%) minmax(0,1fr);align-items:start;gap:20px}
+.lesson,.lesson-entry{overflow-wrap:anywhere}
+.lesson-index{display:grid;gap:5px}
+.lesson-index button,.lesson-entry{padding:12px;text-align:left;color:inherit;border:0;border-radius:10px;background:transparent;cursor:pointer;line-height:1.55}
+.lesson-entry{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--line)}
+.lesson-index button:hover,.lesson-entry:hover,.lesson-index [aria-current]{background:var(--select);color:var(--primary)}
+.lesson-index [aria-current]{font-weight:700;box-shadow:inset 3px 0 var(--primary)}
+.lesson small,.lesson-entry span{color:var(--muted)}
+.lesson article{padding:clamp(16px,3vw,38px)}
+.lesson article .markdown{font-size:1.06rem;line-height:1.9}
+.lesson-step{border-left:3px solid var(--primary);padding:10px 15px;background:var(--select)}
+.lesson select{width:auto;max-width:100%}
+.lesson textarea{width:100%}
+.lesson summary{cursor:pointer;color:var(--primary)}
+.lesson-layout>*{min-width:0}
+@media(max-width:760px){
+.lesson-layout{grid-template-columns:minmax(0,1fr)}
+.lesson-index{display:flex;overflow:auto}
+.lesson-index button{flex:none;max-width:75%}
+}
+
+.lesson pre code{color:#e2e8f0;background:#162435}
+.lesson pre:has(code){background:#162435}
+.syntax-word{color:#c4b5fd;font-weight:600}.syntax-string{color:#86efac}.syntax-number{color:#fcd34d}.syntax-comment{color:#a5b8ca}

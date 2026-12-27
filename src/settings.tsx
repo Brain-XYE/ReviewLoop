@@ -1,3 +1,4 @@
+import {Usage} from './usage'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { ArrowDownToLine, BookOpen, Clipboard, Database, FileCode2, HardDrive, Monitor, Moon, Sun, Upload } from 'lucide-react'
@@ -45,6 +46,7 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [space, setSpace] = useState('')
+  const [connection,setConnection]=useState('')
   const [selectedTheme, setSelectedTheme] = useState(state.theme)
   useEffect(() => setSelectedTheme(state.theme), [state.theme])
   async function run(task: () => Promise<void>) {
@@ -71,6 +73,16 @@ export function SettingsPage() {
   }
   return <>
     <div className="page-title"><div><h1>设置与备份</h1><p>管理显示主题和本地学习数据。</p></div></div>
+    <Usage/>
+    <section className="card flow"><div className="section-head wrap"><h2>使用帮助与 AI 连接</h2>
+      <a href="#home?guide=1">重新查看新手引导</a></div>
+      <p>在已连接的客户端说「用 ReviewLoop 列出课程」，然后检查最近请求。首次配置请查看安装目录的 Codex.txt。</p>
+      <div><button className="btn" disabled={busy} onClick={()=>void run(async()=>{
+        const {lastClient}=await local<{lastClient?:string}>('connection')
+        setConnection(lastClient?'本次启动最近收到 MCP 请求 · '+new Date(lastClient).toLocaleString()+'。不代表客户端仍在线。':'本次启动尚未收到 MCP 请求。请核对客户端与本地服务的数据目录。')
+      })}>检查 AI 连接</button></div>
+      {connection && <p role="status">{connection}</p>}
+    </section>
     <section className="card flow"><div className="section-head"><h2>外观</h2><Sun size={19} className="muted" /></div>
       <div className="mode-options three">
         {([{ key: 'light', name: '浅色模式', icon: Sun }, { key: 'dark', name: '深色模式', icon: Moon }, { key: 'system', name: '跟随系统', icon: Monitor }] as const).map(({ key, name, icon: Icon }) =>
@@ -90,7 +102,7 @@ export function SettingsPage() {
       <Notice kind="error" message={failure} />
       {backup && <section className="part flow" aria-label="备份恢复预览">
         <div className="toolbar"><div><strong>备份校验通过</strong><p className="meta">{formatDate(backup.exportedAt)} · Schema Version {backup.schemaVersion}</p></div><Badge tone="teal">可合并</Badge></div>
-        <div className="badges"><Badge>{backup.state.subjects.length} 科</Badge><Badge>{backup.state.papers.length} 份试卷</Badge><Badge>{backup.state.attempts.length} 份答卷</Badge><Badge>{backup.state.grades.length} 次批改</Badge><Badge>{backup.state.corrections.length} 个订正版本</Badge><Badge>{backup.images.length} 张答题及订正图片</Badge></div>
+        <div className="badges">{backup.classroom && <Badge>{backup.classroom.length} 节讲义，含答案和私人问题，请核对当前课程</Badge>}<Badge>{backup.state.subjects.length} 科</Badge><Badge>{backup.state.papers.length} 份试卷</Badge><Badge>{backup.state.attempts.length} 份答卷</Badge><Badge>{backup.state.grades.length} 次批改</Badge><Badge>{backup.state.corrections.length} 个订正版本</Badge><Badge>{backup.images.length} 张答题及订正图片</Badge></div>
         <p className="muted">新记录会合并进当前题库。遇到同 ID 且内容不同的记录，恢复会停止。</p>
         <div className="actions"><button className="btn primary" disabled={busy} onClick={() => void run(async () => {
           const restored = await restoreBackup(backup)
@@ -100,7 +112,7 @@ export function SettingsPage() {
     </section>
     <section className="card flow">
       <div className="section-head"><h2>本地存储</h2><HardDrive size={19} className="muted" /></div>
-      <p>ReviewLoop v1.0.0 · 已确认的数据保存在本机 SQLite 和附件目录。换浏览器请从启动器重新打开。备份包含答卷和图片，请妥善保管。</p>
+      <p>ReviewLoop v2.0.0 · 已确认的数据保存在本机 SQLite 和附件目录。换浏览器请从启动器重新打开。备份包含答卷和图片，请妥善保管。</p>
       <div className="actions wrap">
         <button className="btn" onClick={()=>void run(async()=>{
           const h=await local<{freeMB:number;revision:number;version:string}>('health')

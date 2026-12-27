@@ -1,7 +1,7 @@
-ReviewLoop 1.0.0 · Windows x64
+ReviewLoop 2.0.0 · Windows x64
 将整个压缩包解压到本地短路径。双击 Install.cmd，完成后在打开的程序目录双击 Start.cmd。浏览器自动配对，保持命令窗口打开，退出请按 Ctrl+C。
 下次按 Win+R，输入 %LOCALAPPDATA%\ReviewLoop\app 打开程序目录。可为 Start.cmd 创建桌面快捷方式。
-从首页打开图论示例，或登记独立课程目录。不要把课程、个人文件或资料放在 app 内，升级会替换整个 app。AI 教学可选，见程序目录 Codex.txt。
+从首页打开图论示例，或登记独立课程目录。不要把课程、个人文件或资料放在 app 内，升级会替换整个 app。DSH 接入见 app/docs/INSTALL.md。Codex 接入见 app/Codex.txt。
 升级请先关闭服务和 Codex，再运行新包 Install.cmd。data 自动备份至同级 backups，不含外部课程文件，请另行备份课程。开发版 .local 不自动迁移。
 卸载前按 Codex.txt 撤回手动配置，关闭服务及 Codex，运行解压包 Uninstall.cmd。保留 data 和 backups，重新安装可继续使用。
 程序和数据位于 %LOCALAPPDATA%\ReviewLoop。若需恢复，停服后将 data 改名保留，把选定的数字备份文件夹复制到同级并改名为 data。

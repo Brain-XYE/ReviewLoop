@@ -9,6 +9,12 @@ function tool(name,description,properties,readOnlyHint=false,required){
 }
 const integer={type:'integer',minimum:0}
 const tools=[
+  tool('get_lesson_context','按当前课程查讲义、位置及待补讲摘要。指定 lessonId 查目录，加 blockId 或 helpId 仅取相关块。',{unit:string,lessonId:string,blockId:string,helpId:string,revision:integer,offset:integer},true,['courseId']),
+  tool('upsert_lesson','仅当前可写课程确认路线后写讲义或少量变更块。初版需 title、sourceRefs。补讲传 helpId 和一个新块。',{unit:string,lessonId:string,requestId:string,expectedRevision:integer,preferencesRevision:integer,title:string,sourceRefs:{type:'array',items:string},blocks:{type:'array',minItems:1,maxItems:80,items:{type:'object',required:['id','type','title'],properties:{
+    id:string,title:string,type:{enum:['markdown','example','reveal','graph','practice'],type:'string'},
+    text:string,steps:{type:'array',items:string},graph:object,questions:{type:'array',items:object},refs:{type:'array',items:object}
+  }}},helpId:string},false,['courseId','unit','lessonId','requestId','expectedRevision','preferencesRevision','blocks']),
+  tool('get_learning_inbox','本课待做、待批、成绩与失分题摘要。按 unit、offset 或 attemptId 筛选，另传 questionId 仅取失分题文字。',{unit:string,offset:integer,attemptId:string,questionId:string},true,['courseId']),
   tool('get_mastery_summary','当前课程学情、目录、趋势和证据，按 unit 筛选地图，offset 分页。',{unit:string,offset:integer},true,['courseId']),
   tool('get_weak_topics','本课薄弱和待复测知识点及依据。',{unit:string,offset:integer},true,['courseId']),
   tool('record_practice','只记录独立聊天练习的实答。传 question 或同章 paperId 与 questionId。',{
@@ -23,8 +29,8 @@ const tools=[
   tool('get_exam_paper','文字答题时读取已发章测整卷，不含参考答案。',{examId:string},true,['courseId','examId']),
   tool('submit_text_exam','用户明确交卷后提交文字整卷。answers 按题号映射 text、selected 或 parts。',{examId:string,answers:object,independent:{type:"boolean"},confirmed:{type:'boolean'},requestId:string},false,['courseId','examId','answers','confirmed','requestId']),
   tool('list_courses','查询已注册课程和当前课程标识。切换与授权请使用课程页。',{},true),
-  tool('get_course_context','当前课程摘要、偏好与章节摘要值。可按需分页读文档。',{courseId:string,unit:string,document:{enum:['route','rules','legacy','unitMarkdown'],type:'string'},offset:integer},true,['courseId']),
-  tool('set_preferences','保存当前课程完整偏好覆盖，只保存明确的长期设置。',{courseId:string,requestId:string,expectedRevision:integer,overrides:object}),
+  tool('get_course_context','当前课程摘要、智能体绑定与可用性、偏好与章节摘要值。可按需分页读文档。',{courseId:string,preferenceRevision:integer,unit:string,document:{enum:['route','rules','legacy','unitMarkdown'],type:'string'},offset:integer},true,['courseId']),
+  tool('set_preferences','保存当前课程完整偏好覆盖，只保存明确的长期设置。',{courseId:string,requestId:string,expectedRevision:integer,overrides:object,confirmedRulesDigest:string},false,['courseId','requestId','expectedRevision','overrides']),
   tool('save_checkpoint','教学需 expectedRevision 及 resume。补测只更新章节，禁止传主线版本与 resume。',{
     courseId:string,requestId:string,unit:string,kind:{type:'string',enum:['teaching','assessment']},
     expectedUnitDigest:{type:['string','null']},unitMarkdown:string,expectedRevision:integer,
@@ -55,7 +61,7 @@ for await(const line of createInterface({input:process.stdin})){
     if(request.id===undefined)continue
     let result
     switch(request.method){
-      case 'initialize':result={protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(request.params?.protocolVersion)?request.params.protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'reviewloop',version:'1.0.0'}};break
+      case 'initialize':result={protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(request.params?.protocolVersion)?request.params.protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'reviewloop',version:'2.0.0'}};break
       case 'ping':result={};break
       case 'tools/list':result={tools};break
       case 'tools/call':result=await call(request.params);break

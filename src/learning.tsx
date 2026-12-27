@@ -1,3 +1,4 @@
+import {LessonShelf} from './classroom'
 import {useState} from 'react'
 import {BookOpen,Play,History} from 'lucide-react'
 import {useApp} from './context'
@@ -9,14 +10,17 @@ export function LearningPage(){
   const {state,go}=useApp()
   const [topic,setTopic]=useState('')
   const [unit,setUnit]=useState('')
-  const exams=state.issuedExams??[]
+  const exams=(state.issuedExams??[]).filter(e=>!e.lesson)
   const events=state.practiceEvents??[]
   const units=[...new Set([...exams,...events].map(e=>e.unit))].sort()
   const selected=events.filter(e=>(!unit||e.unit===unit) && (!topic||e.question.tags.includes(topic))).reverse()
   const pending=state.attempts.filter(a=>!a.submittedAt && !exams.some(e=>e.id===a.examId))
   return <>
-    <div className="page-title"><div><h1>练习与考试</h1><p>{courseName||'原工作台'} · 已提交的聊天练习与章末大测</p></div>
+    <div className="page-title"><div><h1>课堂练习与记录</h1><p>{courseName||'原工作台'} · 已提交的聊天练习与章末大测</p></div>
       <button className="btn" onClick={()=>go('courses')}><BookOpen size={16}/>我的课程</button></div>
+    {courseName && <LessonShelf/>}
+    <div className="actions wrap"><button className="btn" onClick={()=>go('library')}>随堂练习与模拟考试</button>
+      <button className="btn" onClick={()=>go('results')}>答卷历史</button></div>
     <section className="card flow">
       <div className="section-head"><h2>章末大测</h2><span className="meta">整卷交卷后统一批改</span></div>
       {!exams.length && <Empty title="暂无章测" text="在我的课程中切换到目标课程，再向已连接的 Codex 说「开始本章大测」。"/>}

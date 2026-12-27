@@ -1,9 +1,10 @@
 import { MasteryPanel } from './masteryPanel'
+import { StartHere } from './startHere'
 import { useState } from 'react'
-import { Activity, ArrowDownToLine, BookOpen, CalendarDays, ChartNoAxesCombined, Coffee, ChevronRight, CircleHelp, ClipboardList, Clock3, FileText, Filter, Layers3, Play, NotebookPen, Target, Upload } from 'lucide-react'
+import { Activity, ArrowDownToLine, BookOpen, CalendarDays, ChartNoAxesCombined, Coffee, ChevronRight, CircleHelp, ClipboardList, Clock3, FileText, Filter, Layers3, NotebookPen, Target } from 'lucide-react'
 import { learningRows, summarize } from './analytics'
 import { useApp } from './context'
-import { allFilters, archivedPaper, correctionsFor, difficulties, formatDate, formatError, isAnswered, names, reviewStates, type Attempt, type StatsFilter } from './model'
+import { allFilters, archivedPaper, correctionsFor, difficulties, formatDate, formatError, names, reviewStates, type Attempt, type StatsFilter } from './model'
 import { Badge, Empty, Notice } from './ui'
 import { analysisText, batchPayload, copy, download, downloadJSON, type BatchMode } from './export'
 
@@ -58,7 +59,7 @@ function Trend({ data, examOnly = false }: { data: Data; examOnly?: boolean }) {
   const values = data.trend.filter(t => !examOnly || t.mode === 'exam').slice(-12)
   return <section className="card trend-card">
     <div className="section-head"><div><h2>{examOnly ? '考试成绩趋势' : '成绩趋势'}</h2><p className="meta">最近 12 次已批改答卷</p></div><Activity size={19} className="muted" /></div>
-    {!values.length ? <div className="trend-empty"><Empty icon={<ChartNoAxesCombined size={21} />} title="暂无成绩记录" text="交卷并导入批改后，图表会在这里更新。" /></div> :
+    {!values.length ? <div className="trend-empty"><Empty icon={<ChartNoAxesCombined size={21} />} title="暂无成绩记录" text="产生正式成绩后，图表会在这里更新。" /></div> :
       <div className="chart-values" aria-label="历史成绩百分比">
         {values.map((value, i) => {
           const percentage = Math.round(value.score / value.max * 100)
@@ -111,14 +112,6 @@ function ReviewQueue({ filter, date, drafts }: { filter: StatsFilter; date: Date
   </section>
 }
 
-function greeting(hour: number) {
-  if (hour < 5) return '夜深了，早点休息'
-  if (hour < 11) return '早上好，欢迎回来'
-  if (hour < 14) return '中午好，欢迎回来'
-  if (hour < 18) return '下午好，欢迎回来'
-  return '晚上好，欢迎回来'
-}
-
 export function Dashboard({ today }: { today: Date }) {
   const { state, go } = useApp()
   const [filter, setFilter] = useState(allFilters)
@@ -128,26 +121,13 @@ export function Dashboard({ today }: { today: Date }) {
     .sort((a, b) => Number(a.demo) - Number(b.demo) || b.updatedAt.localeCompare(a.updatedAt))
   const drafts = state.attempts.filter(a => !a.submittedAt && (!filter.subjectId || a.snapshot.subject.id === filter.subjectId))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  const latest = drafts[0]
   const library = filter.subjectId ? 'library/' + filter.subjectId : 'library'
-  const answered = latest?.snapshot.exam.questions.filter(q => isAnswered(latest.answers[q.id])).length
   const realRecords = [...new Map(rows.map(row => [row.attempt.id, row.attempt])).values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   return <>
-    <section className="welcome">
-      <div className="welcome-copy">
-        <h2>{greeting(today.getHours())}</h2>
-        {latest ? <p title={latest.snapshot.exam.title}>已答 {answered}/{latest.snapshot.exam.questions.length} 题 · {latest.snapshot.exam.title}</p>
-          : <p>{activePapers.length ? '选一份试卷，开始今天的练习。' : '导入一份试卷，开始今天的练习吧。'}</p>}
-        <div className="actions">
-          {latest ? <button className="btn hero-primary" onClick={() => go('attempt/' + latest.id)}><Play size={17} />继续作答</button>
-            : <button className="btn hero-primary" onClick={() => go(library)}><BookOpen size={18} />打开题库</button>}
-          <button className="btn hero-secondary" onClick={() => go('import')}><Upload size={17} />导入试卷</button>
-        </div>
-      </div>
-    </section>
+    <StartHere/>
     <MasteryPanel compact />
     <section className="overview">
-      <div className="section-head wrap"><h2>学习概览</h2><FilterBar value={filter} change={setFilter} /></div>
+      <div className="section-head wrap"><h2>作答统计</h2><FilterBar value={filter} change={setFilter} /></div>
       <Metrics data={data} />
     </section>
     <div className="split dashboard-layout">

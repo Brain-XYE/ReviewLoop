@@ -107,7 +107,7 @@ const gradeQuestion = z.object({
 export const gradeSchema = z.object({
   type: z.literal('GradingResult'), schemaVersion: z.literal(version),
   subjectId: key, examId: key, attemptId: key, gradingId: key,
-  gradedBy: z.string().trim().max(160).default('ChatGPT'),
+  gradedBy: z.string().trim().max(160).default('AI 与本地规则'),
   advice: optionalText, results: z.array(gradeQuestion).min(1).max(500),
 })
 const submissionImage = imageRefSchema.extend({ dataUrl: imageUrl, path: z.string().optional() })
@@ -149,6 +149,7 @@ export const practiceEventSchema = z.object({
   topic:label, recordedAt:datetime, paperId:key.optional()
 })
 const issuedSchema=z.object({
+  lesson:z.object({lessonId:key,blockId:key,revision:z.number().int().positive()}).optional(),
   id:key, unit:unitSchema, requestId:key, fingerprint:z.string().regex(/^[a-f0-9]{64}$/),
   sourceWrong:z.object({attemptId:key,questionId:key,gradingId:key,stage:z.enum(['practice','retest'])}).optional(),
   keys:z.array(z.object({answer:optionalText,rubric:optionalText,parts:z.array(z.object({id:key,answer:optionalText,rubric:optionalText}))})).optional(),
@@ -172,7 +173,54 @@ export const stateSchema = z.object({
     conflicts: z.record(z.string().regex(/^[1-9]\d{0,15}$/), z.string()),
   }).optional(),
 })
+// Each version stores only the blocks it changed.
+const blockBase={id:key,title:label}
+const body=z.string().min(1).max(32000)
+export const lessonBlock=z.discriminatedUnion('type',[
+  z.object({...blockBase,type:z.literal('markdown'),text:body}).strict(),
+  z.object({...blockBase,type:z.literal('example'),text:body,steps:z.array(body).min(1).max(24)}).strict(),
+  z.object({...blockBase,type:z.literal('reveal'),text:body}).strict(),
+  z.object({...blockBase,type:z.literal('graph'),graph:graphSchema,text:body.optional()}).strict(),
+  z.object({...blockBase,type:z.literal('practice'),questions:z.array(questionSchema).min(1).max(30).refine(unique)}).strict(),
+])
+const cursor=z.object({revision:z.number().int().positive(),blockId:key})
+const lessonVersion=z.object({
+  revision:z.number().int().positive(),requestId:key,fingerprint:z.string().regex(/^[0-9a-f]{64}$/),
+  title:label,sourceRefs:z.array(z.string().trim().min(1).max(300).refine(s=>!/(?:[a-z]:[\\/]|^[/\\]|https?:\/\/)/i.test(s))).min(1).max(20),
+  preferencesRevision:z.number().int().nonnegative(),createdAt:datetime,
+  blocks:z.array(lessonBlock).min(1).max(80).refine(unique),helpId:key.optional()
+})
+export const lessonRecord=z.object({
+  schemaVersion:z.literal(1),lessonId:key,unit:unitSchema,updatedAt:datetime,
+  versions:z.array(lessonVersion).min(1),position:cursor.optional(),
+  views:z.array(cursor.extend({revealed:z.boolean(),at:datetime})),
+  requests:z.array(cursor.extend({id:key,question:z.string().trim().min(1).max(600),at:datetime})).refine(unique)
+}).strict().superRefine((lesson,ctx)=>{
+  const ids=new Map<string,string>(),writes=new Set<string>(),answered=new Set<string>()
+  const bad=()=>ctx.addIssue({code:'custom',message:'课堂版本或内容块关联无效。'})
+  lesson.versions.forEach((v,i)=>{
+    if(v.revision!==i+1 || writes.has(v.requestId))bad()
+    writes.add(v.requestId)
+    if(v.helpId){
+      const request=lesson.requests.find(q=>q.id===v.helpId)
+      if(!request || request.revision>=v.revision || answered.has(v.helpId) ||
+        v.blocks.length!==1 || ids.has(v.blocks[0].id) || v.blocks[0].type==='practice')bad()
+      answered.add(v.helpId)
+    }
+    for(const b of v.blocks){
+      if(ids.has(b.id) && ids.get(b.id)!==b.type)bad()
+      ids.set(b.id,b.type)
+    }
+    if(ids.size>240 || !['markdown','graph','example'].includes([...ids.values()][0]))bad()
+  })
+  for(const c of [...lesson.requests,...lesson.views,...(lesson.position?[lesson.position]:[])]){
+    if(c.revision>lesson.versions.length || !lesson.versions.some(v=>v.revision<=c.revision && v.blocks.some(b=>b.id===c.blockId)))bad()
+  }
+})
+export type LessonRecord=z.output<typeof lessonRecord>
+export type LessonBlock=z.output<typeof lessonBlock>
 export const backupSchema = z.object({
+  classroom:z.array(lessonRecord).refine(rows=>new Set(rows.map(r=>r.lessonId)).size===rows.length).optional(),
   type: z.literal('StudyLoopBackup'), schemaVersion: z.literal(version), exportedAt: datetime,
   state: stateSchema, images: z.array(z.object({ id: key, dataUrl: imageUrl })).refine(unique),
 })

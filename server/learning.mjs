@@ -44,6 +44,7 @@ export function pending(state,origin,unit){
     if(!unit||unitOf(paper)===unit)result.push(describe(state,paper,origin,a))
   }
   for(const row of state.issuedExams??[]){
+    if(row.lesson)continue
     if((!unit||unit===row.unit) && !state.attempts.some(a=>a.examId===row.id))
       result.push(describe(state,state.papers.find(p=>p.id===row.id),origin))
   }
@@ -76,7 +77,7 @@ function issue(state,args,save,origin,getContext){
   const canonical=JSON.stringify(args,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
     ?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v)
   const fingerprint=createHash('sha256').update(canonical).digest('hex')
-  const all=state.issuedExams??[],history=all.filter(e=>!e.sourceWrong)
+  const all=state.issuedExams??[],history=all.filter(e=>!e.sourceWrong && !e.lesson)
   const prior=all.find(e=>e.requestId===requestId)
   if(prior)requireOk(prior.fingerprint===fingerprint,'组卷请求编号冲突。',409)
   const latest=history.findLast(e=>e.unit===unit && state.attempts.some(a=>a.examId===e.id&&!a.submittedAt))
@@ -89,7 +90,12 @@ function issue(state,args,save,origin,getContext){
   const topics=valid(z.array(z.string().trim().min(1).max(160)).max(30),args.topics??[],'知识点列表无效。')
   const supplied=valid(z.array(questionSchema).max(200),args.questions??[],'补充题必须为合法题目数组。')
   const candidates=supplied.map(q=>({q,origin:{kind:'new',id:requestId,questionId:q.id}}))
-  candidates.push(...pool(state,unit))
+  // Bank entries predate language preferences. For affected types the client
+  // supplies checked questions instead of silently reusing an older language.
+  const teaching=ctx.preferences.overrides.teaching
+  const scoped=(teaching?.stem||teaching?.options) && (!teaching.contexts||teaching.contexts.includes('chapter'))
+  candidates.push(...pool(state,unit).filter(({q})=>!scoped ||
+    (teaching.types && !teaching.types.includes(q.type)) || (!teaching.stem && !choice(q))))
   const used=new Set(),seen=new Set()
   const earlier=new Set(state.papers.filter(p=>history.some(e=>e.unit===unit&&e.id===p.id)).flatMap(p=>p.questions.map(signature)))
   const rows=candidates.filter(({q})=>q.tags.length && (!topics.length||q.tags.some(t=>topics.includes(t))))
@@ -118,7 +124,7 @@ function issue(state,args,save,origin,getContext){
   const first=pick(choice,rule.choiceCount),last=pick(large,rule.applicationCount)
   const missing={choices:rule.choiceCount-first.length,applications:rule.applicationCount-last.length,topics:topics.filter(t=>!used.has(t))}
   if(missing.choices||missing.applications||missing.topics.length)
-    return {status:'needs_questions',unit,rule,missing,message:'按本章资料补充带 tags 的题目后重试，尚未发卷。'}
+    return {status:'needs_questions',unit,rule,missing,message:scoped?'按课程语言要求补充带 tags 的题目后重试，尚未发卷。':'按本章资料补充带 tags 的题目后重试，尚未发卷。'}
   const selected=[...first,...last]
   const id='exam-'+randomUUID()
   const set=valid(questionSetSchema,{type:'QuestionSet',schemaVersion:1,

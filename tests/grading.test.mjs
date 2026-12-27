@@ -62,6 +62,7 @@ test('评分中断、重新授权、延迟复测和重批后的错题状态',t=>
   let delayed
   try{
     Date.now=()=>clock()+86401000
+    assert.throws(()=>run('get_studyloop_submission',auth),/授权/)
     const renewed=tools.grant('original')
     delayed=run('issue_variant',{...retest,...renewed})
   }finally{Date.now=clock}

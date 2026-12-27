@@ -5,6 +5,9 @@ import {keyOf,publicQuestion,signature,describe} from './learning.mjs'
 
 function automatic(q,a,ref){
   if(q.parts.length || a?.images.length)return
+  const rubric=ref.rubric.trim()
+  if(isAnswered(a) && rubric && rubric!=='全对得分' &&
+    !(q.type==='multiple' && rubric==='漏选按比例得分'))return
   const raw=ref.answer.trim()
   let score=0,rule
   if(!isAnswered(a))rule='未作答'
@@ -21,7 +24,7 @@ function automatic(q,a,ref){
     const expected=[...value.replace(/[\s,，、]/g,'')]
     if(!expected.length || (q.type!=='multiple' && expected.length!==1) ||
        new Set(expected).size!==expected.length || expected.some(x=>!ids.includes(x)))return
-    requireOk(new Set(a.selected).size===a.selected.length && (q.type==='multiple'||a.selected.length<=1),'选项重复或超出数量。')
+    if(new Set(a.selected).size!==a.selected.length || (q.type!=='multiple' && a.selected.length>1))return
     rule='选项集合完全一致得满分'
     if(a.selected.every(x=>expected.includes(x))){
       if(a.selected.length===expected.length)score=q.points
@@ -46,9 +49,11 @@ const actions=new Map([
 ])
 export function plan(state,a){
   const issued=state.issuedExams?.find(e=>e.id===a.examId)
+  const source=a.retryOf && state.issuedExams?.find(e=>e.id===a.retryOf)
   const auto=[],review=[],references=[]
   for(const [i,q] of a.snapshot.exam.questions.entries()){
-    const ref=issued?.keys?.[i]??keyOf(q)
+    const index=source && state.papers.find(p=>p.id===source.id)?.questions.findIndex(item=>sameRecord(item,q))
+    const ref=issued?.keys?.[i]??source?.keys?.[index]??keyOf(q)
     references.push({questionId:q.id,...ref})
     const r=automatic(q,a.answers[q.id],ref)
     if(r)auto.push(r)
@@ -59,6 +64,25 @@ export function plan(state,a){
     .map(r=>({questionId:r.questionId,action:actions.get(r.errorTypes[0])??'询问思路，确认首处错误',tags:r.weakTags}))
   return {auto,review,references,previous,reteach,notes:state.gradingNotes?.filter(n=>n.attemptId===a.id),
     corrections:state.corrections.filter(c=>c.attemptId===a.id).map(({questionId,text,reflection,state})=>({questionId,text,reflection,state}))}
+}
+
+// The merge protocol still records skipped, unpartitioned questions as zero.
+// Only objective papers may be finalized without an explicit grading action.
+export function provisional(state,a){
+  const {auto}=plan(state,a)
+  const questions=a.snapshot.exam.questions
+  const items=auto.filter(r=>['single','multiple','trueFalse','blank'].includes(questions.find(q=>q.id===r.questionId).type))
+  return {items,pending:questions.length-items.length,
+    score:sum(items.map(r=>r.score)),max:sum(items.map(r=>questions.find(q=>q.id===r.questionId).points))}
+}
+
+export function localGrade(state,a,uuid){
+  if(!a.submittedAt || latestGrade(state,a.id))return
+  const {items,pending}=provisional(state,a)
+  if(pending)return
+  const gradingId='local-v1-'+createHash('sha256').update(JSON.stringify([uuid,a.id])).digest('hex')
+  return {type:'GradingResult',schemaVersion:1,subjectId:a.snapshot.subject.id,examId:a.examId,
+    attemptId:a.id,gradingId,gradedBy:'本地规则',results:items}
 }
 
 export function combine(state,a,args){
@@ -74,7 +98,7 @@ export function combine(state,a,args){
   const results=[...auto,...args.results]
   requireOk(sum(results.map(r=>r.score))===args.total,'整卷合计不符。')
   return {type:'GradingResult',schemaVersion:1,subjectId:a.snapshot.subject.id,examId:a.examId,
-    attemptId:a.id,gradingId:args.gradingId,gradedBy:review.length?'Codex 与本地规则':'本地规则',advice:args.advice,results}
+    attemptId:a.id,gradingId:args.gradingId,gradedBy:review.length?'AI 与本地规则':'本地规则',advice:args.advice,results}
 }
 
 export function followUp(state,a,args,save,address,name){

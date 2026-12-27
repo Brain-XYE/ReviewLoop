@@ -1,8 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, lstatSync, statfsSync } from 'node:fs'
-import { seed, stateSchema, validateState, checkGrade, imageRefs, sameRecord, backupSchema, blankState, mergeBackup, imageUrl, key } from '../.runtime/local.js'
+import { unlinkSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, lstatSync, statfsSync } from 'node:fs'
+import {keyOf,publicQuestion} from './learning.mjs'
+import {localGrade} from './grading.mjs'
+import { questionSchema, lessonRecord, sum, snapshotOf, seed, stateSchema, validateState, checkGrade, imageRefs, sameRecord, backupSchema, blankState, mergeBackup, imageUrl, key } from '../.runtime/local.js'
 
 export class Fault extends Error {
   constructor(message, status=400) { super(message); this.status=status }
@@ -21,7 +23,9 @@ const migrations = [
    CREATE TABLE migrations (version INTEGER PRIMARY KEY, applied_at TEXT);
    CREATE TABLE identity (uuid TEXT PRIMARY KEY);`,
   `CREATE INDEX grades_by_attempt ON grades(attempt,pos);
-   CREATE INDEX grades_by_position ON grades(pos);`
+   CREATE INDEX grades_by_position ON grades(pos);`,
+  `CREATE TABLE lessons (id TEXT PRIMARY KEY, unit TEXT NOT NULL, changed TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL);
+   CREATE INDEX lesson_order ON lessons(changed DESC,id);`
 ]
 function decode(url) {
   requireOk(imageUrl.safeParse(url).success,'图片格式不受支持。')
@@ -102,6 +106,25 @@ function initialize(db,root,folder){
     return {id,dataUrl:'data:'+row.mime+';base64,'+bytes.toString('base64')}
   }
   const refs = state=>new Set(imageRefs(state).map(x=>x.id))
+  // Draft sync never includes lesson bodies or practice answer keys.
+  function lessonSeq(id){return sql('SELECT seq FROM lessons WHERE id=?').get(id)?.seq}
+  function lesson(id){
+    const row=sql('SELECT data,seq FROM lessons WHERE id=?').get(id)
+    return row && {data:JSON.parse(row.data),seq:row.seq}
+  }
+  function saveLesson(data,seq){
+    const parsed=lessonRecord.safeParse(data)
+    requireOk(parsed.success,'课堂内容或版本无效。')
+    const json=JSON.stringify(parsed.data)
+    requireOk(Buffer.byteLength(json)<=12*1024**2,'本节内容过长，请拆分为多节。')
+    const {lessonId:id,unit,updatedAt}=data
+    if(!seq)sql('INSERT INTO lessons VALUES (?,?,?,1,?)').run(id,unit,updatedAt,json)
+    else requireOk(sql('UPDATE lessons SET changed=?,seq=seq+1,data=? WHERE id=? AND seq=?').run(updatedAt,json,id,seq).changes===1,'课堂已更新，请刷新。',409)
+  }
+  function lessonList(unit,offset){
+    return sql('SELECT id FROM lessons WHERE (? IS NULL OR unit=?) ORDER BY changed DESC,id LIMIT 11 OFFSET ?')
+      .all(unit??null,unit??null,offset).map(r=>r.id)
+  }
   function backup(){
     const {state}=load()
     const images=[]
@@ -113,6 +136,8 @@ function initialize(db,root,folder){
       images.push(item)
     }
     const result={type:'StudyLoopBackup',schemaVersion:1,exportedAt:new Date().toISOString(),state,images}
+    const lessons=sql('SELECT data FROM lessons ORDER BY id').all()
+    if(lessons.length)result.classroom=lessons.map(row=>JSON.parse(row.data))
     requireOk(Buffer.byteLength(JSON.stringify(result))<=limit,'备份超过 128 MiB，请保留整个本机数据目录。',413)
     return result
   }
@@ -133,6 +158,11 @@ function initialize(db,root,folder){
         const b=backupSchema.safeParse(input.backup)
         requireOk(b.success,'备份结构不正确。')
         images=b.data.images
+        for(const item of b.data.classroom??[]){
+          const oldLesson=lesson(item.lessonId)
+          if(oldLesson)requireOk(sameRecord(oldLesson.data,item),'讲义或阅读记录冲突，请在空白课程中恢复。',409)
+          else saveLesson(item,0)
+        }
         const ids=new Set(images.map(x=>x.id))
         requireOk([...refs(b.data.state)].every(x=>ids.has(x)),'备份缺少图片。')
         try{
@@ -144,17 +174,30 @@ function initialize(db,root,folder){
       requireOk(parsed.success && Array.isArray(images),'数据格式无效。')
       const state=parsed.data
       if(!restore && !learning){
+        for(const exam of state.issuedExams??[]){
+          if(!exam.keys)exam.keys=old.issuedExams?.find(e=>e.id===exam.id)?.keys
+        }
         for(const k of ['practiceEvents','issuedExams','gradingNotes'])requireOk(sameRecord(old[k],state[k]),'不能改写教学记录。',409)
       }
       for(const {id} of old.issuedExams??[]){
         const prior=old.papers.find(p=>p.id===id)
         requireOk(sameRecord(prior,state.papers.find(p=>p.id===id)),'已发放的章测不能删除或改写。',409)
       }
+      if(restore || learning)for(const e of state.issuedExams??[]){
+        if(!e.lesson)continue
+        const {lessonId,revision,blockId}=e.lesson
+        const record=lesson(lessonId)?.data
+        const block=record?.versions[revision-1]?.blocks.find(b=>b.id===blockId)
+        requireOk(record?.unit===e.unit && block?.type==='practice' && sameRecord(block.questions.map(keyOf),e.keys) &&
+          sameRecord(block.questions.map(q=>questionSchema.parse(publicQuestion(q))),state.papers.find(p=>p.id===e.id)?.questions) &&
+          state.attempts.some(a=>a.examId===e.id),
+          '随堂练习缺少原讲义版本。',409)
+      }
       try {validateState(state)}catch{throw new Fault('答卷、评分或题库关联无效。')}
       const {attempts,grades,...rest}=state
       for(const a of old.attempts){
         const n=attempts.find(v=>v.id===a.id)
-        requireOk(n && sameRecord(a.snapshot,n.snapshot) && a.startedAt===n.startedAt && a.mode===n.mode && a.deadline===n.deadline && (!a.submittedAt || sameRecord(a,n)),'禁止覆盖答卷快照。',409)
+        requireOk(n && a.retryOf===n.retryOf && sameRecord(a.snapshot,n.snapshot) && a.startedAt===n.startedAt && a.mode===n.mode && a.deadline===n.deadline && (!a.submittedAt || sameRecord(a,n)),'禁止覆盖答卷快照。',409)
       }
       for(const [index,g] of old.grades.entries()) {
         const prior=restore?grades.find(x=>x.gradingId===g.gradingId):grades[index]
@@ -168,6 +211,36 @@ function initialize(db,root,folder){
       }
       for(const a of attempts) if(!restore && !old.attempts.some(x=>x.id===a.id)){
         requireOk((a.retryOf && old.attempts.some(x=>x.submittedAt && x.examId===a.retryOf && x.snapshot.subject.id===a.snapshot.subject.id)) || state.papers.some(p=>p.id===a.examId && p.subjectId===a.snapshot.subject.id),'试卷归属不一致。')
+      }
+      if(!restore){
+        const prior=new Map(old.attempts.map(a=>[a.id,a]))
+        for(const a of attempts){
+          const before=prior.get(a.id)
+          if(before?.submittedAt)continue
+          if(!before){
+            const fromLesson=learning && state.issuedExams?.some(e=>e.id===a.examId && e.lesson)
+            const source=fromLesson?state:old
+            const paper=source.papers.find(p=>p.id===a.examId)
+            const questions=a.snapshot.exam.questions
+            const matches=a.retryOf ? questions.length===1 && old.attempts.some(x=>x.submittedAt &&
+              x.examId===a.retryOf && x.snapshot.subject.id===a.snapshot.subject.id &&
+              x.snapshot.exam.questions.some(q=>sameRecord(q,questions[0]))) :
+              paper && sameRecord(snapshotOf(source,paper),a.snapshot)
+            requireOk(matches,'新答卷必须对应已保存的原卷快照。',409)
+          }
+          if(!a.submittedAt)continue
+          requireOk(!grades.some(g=>g.attemptId===a.id),'交卷时不能附带评分。',409)
+          for(const q of a.snapshot.exam.questions){
+            const ids=a.answers[q.id]?.selected??[]
+            requireOk(new Set(ids).size===ids.length && (q.type==='multiple'||ids.length<=1),'选项重复或超出数量。')
+          }
+          const result=localGrade(state,a,uuid)
+          if(result){
+            const {grade}=checkGrade(state,result)
+            grades.push({...grade,importedAt:new Date().toISOString()})
+            delete a.delivery
+          }
+        }
       }
       const wanted=refs(state)
       requireOk(new Set(images.map(x=>x?.id)).size===images.length,'附件编号重复。')
@@ -203,10 +276,45 @@ function initialize(db,root,folder){
   const revision=()=>sql('SELECT revision FROM workspace').get().revision
   const health=()=>{
     const {bavail,bsize}=statfsSync(root)
-    return {version:'1.0.0',schema:migrations.length,revision:revision(),freeMB:Math.floor(bavail*bsize/1048576)}
+    return {version:'2.0.0',schema:migrations.length,revision:revision(),freeMB:Math.floor(bavail*bsize/1048576)}
   }
   requireOk(sql('PRAGMA quick_check').get().quick_check==='ok','数据库检查失败。')
   mkdirSync(folder,{recursive:true})
-  return {uuid,load,commit,image,backup,revision,health,close:()=>db.close()}
+  // Local consent belongs to this library and never travels in exported state.
+  const permission=join(root,'inbox-'+uuid+'.enabled')
+  const allowed=()=>existsSync(permission) && lstatSync(permission).isFile()
+  function consent(enabled){
+    if(enabled===true && !allowed())writeFileSync(permission,'1',{flag:'wx',flush:true})
+    if(enabled===false && allowed())unlinkSync(permission)
+    return {enabled:allowed()}
+  }
+  let preview
+  function backfill(input){
+    const current=load(),{state,revision}=current
+    const candidates=state.attempts.flatMap(a=>{
+      if(state.gradingNotes?.some(n=>n.attemptId===a.id && n.kind==='pending'))return []
+      const grade=localGrade(state,a,uuid)
+      if(!grade)return []
+      return [{title:a.snapshot.exam.title,grade:checkGrade(state,grade).grade}]
+    })
+    if(input.action==='preview'){
+      preview={token:randomUUID(),revision,until:Date.now()+900000}
+      return {...preview,rows:candidates.map(({title,grade})=>({title,attemptId:grade.attemptId,
+        score:sum(grade.results.map(r=>r.score))}))}
+    }
+    requireOk(input.action==='apply' && input.confirmed===true && preview && input.token===preview.token &&
+      preview.revision===revision && preview.until>Date.now() && candidates.length,'预览已失效，请重新核对。',409)
+    const file='before-grading-'+preview.token+'.json'
+    const bytes=JSON.stringify(backup())
+    writeFileSync(join(root,file),bytes,{flag:'wx',flush:true})
+    requireOk(readFileSync(join(root,file),'utf8')===bytes,'备份校验失败。')
+    const importedAt=new Date().toISOString()
+    for(const {grade} of candidates)state.grades.push({...grade,importedAt})
+    const id=preview.token
+    preview=undefined
+    commit({...current,id})
+    return {count:candidates.length,file}
+  }
+  return {lesson,lessonSeq,lessonList,saveLesson,uuid,load,commit,image,backup,revision,health,consent,allowed,backfill,close:()=>db.close()}
 }
 export const limit=128*1024**2

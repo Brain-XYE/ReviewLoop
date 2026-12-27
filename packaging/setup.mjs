@@ -84,7 +84,7 @@ env = { REVIEWLOOP_DATA = ${JSON.stringify(data)} }
   if(existsSync(app))swapDirectory(app,old)
   try{swapDirectory(next,app)}catch(e){if(existsSync(old))swapDirectory(old,app);throw e}
   rmSync(tmp,{recursive:true,maxRetries:5})
-  console.log('已安装 v1.0.0，双击 Start.cmd 开始。')
+  console.log('已安装 v2.0.0，双击 Start.cmd 开始。')
 }
 function listFiles(dir){
   return readdirSync(dir,{recursive:true}).filter(f=>basename(f)!=='session.json'&&lstatSync(join(dir,f)).isFile())

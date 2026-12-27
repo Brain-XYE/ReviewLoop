@@ -5,7 +5,7 @@ import {set} from './helpers.mjs'
 
 export function questions(){
   const make=(q,n)=>({...q,id:'source'+n,prompt:q.type==='single'?('计算 $'+n+'+1$。'):('说明 $'+n+'×3+6$ 的计算顺序并列式。'),tags:['四则运算'],
-    ...(q.type==='single'?{options:[{id:'A',text:String(n)},{id:'B',text:String(n+1)}]}:{}),answer:q.type==='single'?'B':'HIDDEN_KEY',rubric:'HIDDEN_POINTS'})
+    ...(q.type==='single'?{options:[{id:'A',text:String(n)},{id:'B',text:String(n+1)}]}:{}),answer:q.type==='single'?'B':'HIDDEN_KEY',rubric:q.type==='single'?'全对得分':'HIDDEN_POINTS'})
   return [...Array.from({length:10},(_,i)=>make(set.exam.questions[0],i+1)),...Array.from({length:5},(_,i)=>make(set.exam.questions[1],i+11))]
 }
 export async function browserFlow({pair,run,courseId,reconnect,onGraded}){
@@ -142,7 +142,7 @@ export async function browserFlow({pair,run,courseId,reconnect,onGraded}){
     await second.goto(done.url)
     await second.getByText('授权本卷',{exact:true}).click()
     const againAuth=JSON.parse(await second.getByLabel('本卷授权').inputValue())
-    await use('grade_submission',{...againAuth,total:2,results:[]})
+    assert.equal((await use('grade_submission',{...againAuth,total:2,results:[]})).duplicate,true)
     assert.ok((await run('issue_variant',{...variant,stage:'retest',requestId:'early',question:{...bank[1]}})).isError)
   }finally{await browser.close()}
 }

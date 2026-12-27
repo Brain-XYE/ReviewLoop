@@ -1,10 +1,51 @@
-import {plan,combine,followUp} from './grading.mjs'
+import {lessonTool} from './lessons.mjs'
+import {provisional,plan,combine,followUp} from './grading.mjs'
 import { randomUUID } from 'node:crypto'
-import { questionSetSchema, snapshotOf, installQuestionSets, checkGrade, gradeSchema, sameRecord, imageRefs, sum } from '../.runtime/local.js'
+import { archivedPaper,latestGrade, questionSetSchema, snapshotOf, installQuestionSets, checkGrade, gradeSchema, sameRecord, imageRefs, sum } from '../.runtime/local.js'
 import { requireOk, Fault } from './store.mjs'
 import {describe,learning,learningNames} from './learning.mjs'
 
 const output=(data,more=[])=>({content:[{type:'text',text:JSON.stringify(data)},...more],structuredContent:data})
+function inbox(state,args,address){
+  const {unit,offset=0,attemptId,questionId}=args
+  requireOk(Number.isSafeInteger(offset) && offset>=0 && (!questionId||attemptId),'分页或题号无效。')
+  const rows=[]
+  const seen=new Set()
+  for(const a of state.attempts){
+    seen.add(a.examId)
+    const paper={...a.snapshot.exam,chapterId:a.snapshot.chapter.id}
+    if((attemptId && a.id!==attemptId)||(unit && unit!==(paper.unit??paper.chapterId)))continue
+    const grade=latestGrade(state,a.id)
+    rows.push({a,paper,grade,time:grade?.importedAt??a.submittedAt??a.updatedAt})
+  }
+  if(!attemptId)for(const paper of state.papers){
+    if(!paper.demo && !seen.has(paper.id) && !archivedPaper(state,paper) &&
+      (!unit||unit===(paper.unit??paper.chapterId)))rows.push({paper,time:''})
+  }
+  rows.sort((x,y)=>y.time.localeCompare(x.time))
+  const records=rows.slice(offset,offset+10).map(({paper,a,grade,time})=>{
+    const {examId,title,unit,url,status}=describe(state,paper,address,a)
+    const row={examId,title,unit,url,attemptId:a?.id,status,updatedAt:time}
+    if(!a?.submittedAt)return row
+    const {items,pending}=grade?{items:grade.results,pending:0}:provisional(state,a)
+    const marked=new Map(items.map(r=>[r.questionId,r.score]))
+    const scored=paper.questions.filter(q=>marked.has(q.id))
+    const wrong=scored.filter(q=>marked.get(q.id)<q.points)
+    const topics=[...new Set(scored.flatMap(q=>q.tags))]
+    return {...row,status:grade?'graded':pending?'pending':'ungraded',
+      score:sum(items.map(r=>r.score)),max:sum(scored.map(q=>q.points)),pending,
+      topics:topics.slice(0,20),wrongCount:wrong.length,
+      wrong:wrong.slice(0,20).map(q=>({questionId:q.id,number:paper.questions.indexOf(q)+1,tags:q.tags.slice(0,5)}))}
+  })
+  if(questionId){
+    const row=rows[0],q=row?.paper.questions.find(x=>x.id===questionId)
+    const results=row?.grade?.results??(row?.a.submittedAt?provisional(state,row.a).items:[])
+    requireOk(q && results.some(r=>r.questionId===q.id && r.score<q.points),'未找到可见的失分题。',404)
+    return {attemptId,questionId,prompt:q.prompt,options:q.options,parts:q.parts.map(({id,prompt})=>({id,prompt}))}
+  }
+  return {total:rows.length,next:offset+10<rows.length?offset+10:null,records}
+}
+
 export function createTools(store,origin,registry) {
   const address=origin+'/?library='+store.uuid
   const grants=new Map()
@@ -17,8 +58,13 @@ export function createTools(store,origin,registry) {
     return {attemptId,gradingId,code}
   }
   function run({name,arguments:args={}}){
+    if(name==='upsert_lesson'||name==='get_lesson_context')return output(lessonTool(store,registry,address,name,args))
     const current=store.load(), state=current.state
     const write=next=>store.commit({...current,state:next,id:randomUUID()})
+    if(name==='get_learning_inbox'){
+      requireOk(args.courseId && args.courseId===registry.active() && store.allowed(),'请在当前课程的成绩与批改页开启学习摘要。',403)
+      return output(inbox(state,args,address))
+    }
     if(name==='get_mastery_summary'||name==='get_weak_topics'){
       requireOk(args.courseId && args.courseId===registry.active(),'请先选择当前课程。',403)
       const offset=args.offset??0
@@ -78,6 +124,12 @@ export function createTools(store,origin,registry) {
     requireOk(result.success && result.data.attemptId===attempt.id && result.data.gradingId===scope.gradingId,'评分格式或授权编号不匹配。')
     const grade=result.data
     const prior=state.grades.find(g=>g.gradingId===grade.gradingId)
+    const latest=state.grades.findLast(g=>g.attemptId===attempt.id)
+    if(!prior && latest?.gradingId===scope.base && latest?.gradingId.startsWith('local-v1-') &&
+      grade.results.length===latest.results.length && grade.results.every(r=>latest.results.some(x=>x.questionId===r.questionId && x.score===r.score)) &&
+      (name==='grade_submission'||grade.gradedBy==='本地规则')){
+      return output({attemptId:attempt.id,gradingId:latest.gradingId,total:sum(latest.results.map(r=>r.score)),duplicate:true})
+    }
     if(prior) requireOk(sameRecord(gradeSchema.parse(prior),grade),'评分编号冲突。',409)
     else {
       requireOk(scope.base===state.grades.findLast(g=>g.attemptId===attempt.id)?.gradingId,'评分版本已变化，请重新授权。',409)
@@ -86,5 +138,9 @@ export function createTools(store,origin,registry) {
     }
     return output({attemptId:attempt.id,gradingId:grade.gradingId,total:sum(grade.results.map(x=>x.score)),duplicate:!!prior})
   }
-  return {run,grant}
+  function validate({code,attemptId,gradingId}){
+    const g=grants.get(code)
+    requireOk(g&&g.until>Date.now()&&g.attemptId===attemptId&&g.gradingId===gradingId,'请重新授权本卷。',403)
+  }
+  return {run,grant,validate}
 }

@@ -38,6 +38,8 @@ test('课程题量优先、题量不足、旧聊天隔离、同号冲突、服�
   assert.equal((await create({...args,questions:[questions()[0],questions()[0]]})).structuredContent.status,'needs_questions')
   const exam=(await create(args)).structuredContent
   assert.equal(exam.count,2)
+  assert.equal((await server.api('state')).state.issuedExams[0].keys,undefined)
+  assert.equal((await server.api('backup')).state.issuedExams[0].keys.length,2)
   assert.equal((await create({questions:args.questions,requestId:'paper',unit:'ch-02',courseId})).structuredContent.examId,exam.examId)
   assert.equal((await create({...args,requestId:'repeat'})).structuredContent.examId,exam.examId)
   assert.ok((await create({...args,unit:'ch-03'})).isError)

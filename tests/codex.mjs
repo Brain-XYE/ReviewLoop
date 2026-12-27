@@ -1,3 +1,4 @@
+import {section} from './lesson-fixture.mjs'
 // Optional Windows integration test. Only uses a disposable CODEX_HOME.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -23,7 +24,7 @@ try {
     assert.equal(res.status,200)
     return res.json()
   }
-  assert.equal((await api('health')).version,'1.0.0')
+  assert.equal((await api('health')).version,'2.0.0')
   console.log('Windows launcher OK')
   writeFileSync(join(home,'config.toml'),"[mcp_servers.reviewloop]\ncommand = '"+process.execPath+"'\nargs = ['"+resolve('server/mcp.mjs')+"']\nenv = { REVIEWLOOP_DATA = '"+dir+"' }\n")
   let n=0,incoming
@@ -42,7 +43,7 @@ try {
   async function connect(){
   client=spawn('codex.exe',['app-server'],{env,windowsHide:true,stdio:['pipe','pipe','ignore']})
   incoming=createInterface({input:client.stdout})[Symbol.asyncIterator]()
-  await send('initialize',{clientInfo:{name:'reviewloop_test',version:'1.0.0'},capabilities:{experimentalApi:true}})
+  await send('initialize',{clientInfo:{name:'reviewloop_test',version:'2.0.0'},capabilities:{experimentalApi:true}})
   client.stdin.write('{"method":"initialized"}\n')
   }
   await connect()
@@ -78,6 +79,11 @@ try {
   const ctx=(await run('get_course_context',{courseId})).structuredContent
   assert.equal(ctx.status,'已有路线')
   assert.ok((await run('set_preferences',{courseId,requestId:'pref1',expectedRevision:0,overrides:{speed:'high'}})).structuredContent.saved)
+  const before=(await run('get_course_context',{courseId})).structuredContent.preferences
+  const overrides={...before.overrides,notes:'按讲义顺序',teaching:{explanation:'zh',stem:'en',options:'en',terminology:'both',englishCues:true,contexts:['practice']}}
+  const pref={courseId,requestId:'pref2',expectedRevision:before.revision,overrides}
+  assert.equal((await run('set_preferences',pref)).structuredContent.saved,true)
+  assert.equal((await run('set_preferences',pref)).structuredContent.duplicate,true)
   const args={courseId,requestId:'save1',kind:'teaching',unit:'ch-01',expectedUnitDigest:null,expectedRevision:0,
     unitMarkdown:'## 覆盖\n已讲概念，尚未实答\n@已讲 只看解析\n@完成单元',resume:{activeUnit:'ch-01',section:'1.2',nextAction:'讲例题'}}
   assert.ok((await run('save_checkpoint',args)).structuredContent.saved)
@@ -85,22 +91,52 @@ try {
   const resumed=(await run('get_course_context',{courseId})).structuredContent
   assert.equal(resumed.state.nextAction,'讲例题')
   assert.equal(resumed.speed,'high')
+  assert.deepEqual(resumed.preferences.overrides,overrides)
+  assert.deepEqual((await run('get_course_context',{courseId,preferenceRevision:1})).structuredContent.overrides,{speed:'high'})
   assert.equal(resumed.state.revision,1)
   console.log('ReviewLoop skill discovered, preferences and checkpoint recovered in new thread')
   await browserFlow({pair:session.origin+'/#pair='+session.web,run,courseId,reconnect:async()=>{
     const closed=once(client,'exit')
+    client.stdin.destroy();client.stdout.destroy()
     client.kill()
     await closed
     await connect()
     threadId=await thread()
   }})
+  assert.deepEqual((await run('get_course_context',{courseId})).structuredContent.preferences.overrides,overrides)
+  assert.ok((await run('get_learning_inbox',{courseId})).isError)
+  await api('inbox-access',{enabled:true})
+  threadId=await thread()
+  const inbox=(await run('get_learning_inbox',{courseId})).structuredContent
+  assert.ok(inbox.records.some(r=>r.status==='graded' && r.score===2 && r.max===2))
+  assert.ok(inbox.records.some(r=>r.status==='graded' && r.score===4 && r.wrongCount>0))
+  assert.ok(!JSON.stringify(inbox).includes('HIDDEN_'))
+  console.log('New Codex thread recovered mixed and objective grades without grants')
   const report=(await run('get_mastery_summary',{courseId})).structuredContent
   assert.equal(report.teaching,50)
   assert.equal(report.topics.find(t=>t.name==='只看解析').status,'已讲未验证')
   assert.deepEqual((await run('get_course_context',{courseId})).structuredContent.state,resumed.state)
   console.log('Codex restart, browser resume, whole submission, text retest, mixed grading, correction, reteaching action, variant and teaching position OK')
+  const base={courseId,unit:section.unit,lessonId:section.lessonId,preferencesRevision:2}
+  const initial=await run('upsert_lesson',{...section,...base})
+  assert.equal(initial.structuredContent?.revision,1,JSON.stringify(initial.content).slice(0,200))
+  await api('classroom',{action:'request',lessonId:'sum',revision:1,blockId:'idea',requestId:'ask1',question:'再讲简单点'})
+  threadId=await thread()
+  const [{requests}]=(await run('get_lesson_context',{courseId})).structuredContent.lessons
+  const {helpId}=requests[0]
+  const excerpt=(await run('get_lesson_context',{courseId,lessonId:'sum',helpId})).structuredContent
+  assert.equal(excerpt.block.id,'idea')
+  assert.equal(excerpt.request.question,'再讲简单点')
+  const reply=await run('upsert_lesson',{...base,expectedRevision:1,requestId:'reply1',helpId,
+    blocks:[{id:'extra',type:'markdown',title:'换种说法',text:'想象每次向前走三格。'}]})
+  assert.equal(reply.structuredContent.pending,0)
+  assert.equal((await run('get_lesson_context',{courseId,lessonId:'sum',blockId:'extra'})).structuredContent.block.version,2)
+  console.log('New thread recovered one classroom request and saved revision 2')
 } finally {
+  client?.stdin.destroy()
+  client?.stdout.destroy()
   client?.kill()
+  launcher.stdout.destroy()
   if(pid)process.kill(pid)
   else launcher.kill()
 }

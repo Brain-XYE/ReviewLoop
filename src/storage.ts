@@ -154,7 +154,11 @@ export function parseBackup(value: unknown) {
 
 export function previewRestore(current: State, backup: Backup) {
   const untouched = sameRecord(current, { ...seed(), theme: current.theme })
-  return mergeBackup(untouched ? blankState() : current, backup)
+  // Pending issued exams omit keys in browser state. The server compares the
+  // complete records again before accepting a restore.
+  const issuedExams=current.issuedExams?.map(e=>e.keys ? e :
+    {...e,keys:backup.state.issuedExams?.find(b=>b.id===e.id)?.keys})
+  return mergeBackup(untouched ? blankState() : {...current,issuedExams}, backup)
 }
 
 export async function readPicture(file: File) {

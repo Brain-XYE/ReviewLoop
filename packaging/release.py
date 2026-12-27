@@ -22,11 +22,11 @@ def scan(path):
             if n.endswith('.md') and ('/docs/' in n or n.startswith('docs/') or n=='README.md'):
                 for link in re.findall(r'\]\(([^)]+)\)',b.decode()):
                     if '://' not in link:
-                        check(posixpath.normpath(posixpath.join(posixpath.dirname(n),link)) in names,link)
+                        check(posixpath.normpath(posixpath.join(posixpath.dirname(n),link.split("#",1)[0])) in names,link)
         print(path,len(names),'entries',sum(x.endswith(('.woff','.woff2','.ttf')) for x in names),'fonts')
 
 version=json.loads(Path('package.json').read_bytes())['version']
-check(version=='1.0.0',version)
+check(version=='2.0.0',version)
 directory=Path('release')
 win=directory/f'ReviewLoop-{version}-win-x64.zip'
 src=directory/f'ReviewLoop-{version}-source.zip'

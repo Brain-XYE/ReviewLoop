@@ -43,18 +43,26 @@ function displayMath(source: string) {
   return lines.join('\n')
 }
 
-export function Markdown({ text, className = '' }: { text: string; className?: string }) {
+// Only decorate already escaped code. Never parse lesson text as HTML.
+function highlightCode(html:string){
+  return html.replace(/(<pre><code(?: class="language-[^"]*")?>)([\s\S]*?)<\/code>/g,(_,open,body:string)=>
+    open+body.replace(/(\/\/[^\n]*|#[^\n]*)|("[^"\n]*"|'[^'\n]*')|\b(const|let|var|def|int|double|void|function|class|if|else|for|while|return|import|from|in|new|true|false|null|None|print|async|await|public|static|try|catch|struct|break|continue)\b|\b\d+(?:\.\d+)?\b/g,
+      (token,comment,str,word)=>'<span class="syntax-'+(comment?'comment':str?'string':word?'word':'number')+'">'+token+'</span>')+'</code>')
+}
+
+export function Markdown({ text, className = '', localOnly=false }: { localOnly?:boolean; text: string; className?: string }) {
   const content = useMemo(() => {
     try {
-      return micromark(displayMath(text), {
+      const html=micromark(displayMath(text), {
         extensions: [gfm(), math()],
         htmlExtensions: [gfmHtml(), mathHtml({ trust: false, strict: 'ignore', throwOnError: false, maxExpand: 300, maxSize: 30 })],
       }).replace(/<img\b[^>]*>/gi, '<span class="image-notice">[题目图片请通过内嵌附件导入]</span>')
+      return localOnly?highlightCode(html).replace(/<\/?a\b[^>]*>/gi,''):html
     } catch {
       // A broken expression must never unmount the answer form. React escapes the source.
       return null
     }
-  }, [text])
+  }, [text,localOnly])
   if (content === null) return <div className={'markdown markdown-source ' + className}>{text}</div>
   return <div className={`markdown ${className}`} dangerouslySetInnerHTML={{ __html: content }} />
 }
@@ -67,7 +75,7 @@ export function QuestionBody({ q }: { q: Question }) {
   </>
 }
 
-function Graph({ graph }: { graph: NonNullable<Question['graph']> }) {
+export function Graph({ graph }: { graph: NonNullable<Question['graph']> }) {
   const svgId = useId()
   const pos = (x: number, y: number) => [22 + x * 4.36, 22 + y * 2.06] as const
   return <figure className="graph">

@@ -1,4 +1,4 @@
-import {mastery} from '../.runtime/local.js'
+import {mastery,teachingSchema,preview} from '../.runtime/local.js'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 import {join,resolve,isAbsolute,parse,relative} from 'node:path'
@@ -10,6 +10,7 @@ import {Fault,requireOk} from './store.mjs'
 const unitPattern=/^ch-[0-9]{2,5}$/
 const speeds=['low','medium','high','express','auto']
 const preference=z.object({
+  teaching:teachingSchema.optional(),
   chapterExam:z.object({
     choiceCount:z.number().int().min(0).max(100),applicationCount:z.number().int().min(0).max(100)
   }).refine(x=>x.choiceCount+x.applicationCount>0).optional(),
@@ -74,6 +75,40 @@ function practiceHints(root){
   }catch{/* Optional evidence only. */}
   return titles
 }
+// Only flag explicit instructions. Free text stays inert and is shown for review.
+function conflicts(rules,old,next){
+  if(!rules?.trim())return []
+  const changes=[]
+  const t=next.teaching??{}
+  const language={zh:'中文',en:'英文',both:'中英双语'}
+  const speed={low:'低档',medium:'中档',high:'高档',express:'极速',auto:'自动档'}
+  const labels={explanation:'讲解|授课|教学语言',stem:'题干|出题|题目|试题',options:'选项',response:'作答|答题',terminology:'术语'}
+  for(const line of rules.split(/[\n。；，,]/)){
+    const text=line.trim()
+    if(!text)continue
+    const push=value=>changes.push({rule:text.slice(0,200),proposed:value})
+    if(next.speed && old.speed!==next.speed && /速度|默认|档位/.test(text)){
+      const value=text.match(/低档|中档|高档|极速|自动档/)?.[0]
+      if(value && value!==speed[next.speed])push('教学速度 · '+speed[next.speed])
+    }
+    for(const [key,label] of Object.entries(labels)){
+      if(!t[key]||t[key]===old.teaching?.[key]||!new RegExp(label).test(text))continue
+      const wanted=text.match(/中英双语|双语|中文|英文|英语|汉语/)?.[0]
+      if(!wanted)continue
+      const value=wanted.includes('双语')?'both':['中文','汉语'].includes(wanted)?'zh':'en'
+      if(value!==t[key])push(label.split('|')[0]+' · '+language[t[key]])
+    }
+    if(next.chapterExam && JSON.stringify(old.chapterExam)!==JSON.stringify(next.chapterExam)){
+      const n=text.match(/(\d+)\s*道?\s*选择.*?(\d+)\s*道?\s*大题/)
+      if(n && (+n[1]!==next.chapterExam.choiceCount || +n[2]!==next.chapterExam.applicationCount))
+        push('章测 · '+next.chapterExam.choiceCount+' 选择 + '+next.chapterExam.applicationCount+' 大题')
+    }
+    if(next.notes && next.notes!==old.notes && /讲解|授课|题干|选项|作答|考试|试题|出题|教材|课件|优先|速度|必须|禁止/.test(text))
+      push('新教学要求 · '+next.notes.slice(0,200))
+    if(changes.length>=8)break
+  }
+  return changes
+}
 function inspect(row,unit){
   const get=name=>read(row.path,name)
   const state=parseFile(get('.review/state.json'),parseIndex)
@@ -106,6 +141,12 @@ export function openCourses(data,afterWrite=()=>{}){
   db.exec(`PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE;
     BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS courses(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,path TEXT UNIQUE,identity TEXT UNIQUE,writable INTEGER);
+    CREATE TABLE IF NOT EXISTS agents(course TEXT PRIMARY KEY REFERENCES courses(id),
+      provider TEXT NOT NULL CHECK(provider IN ('codex','dsh')), session_ref TEXT,
+      last_connection TEXT, resume_policy TEXT NOT NULL DEFAULT 'auto');
+    CREATE TABLE IF NOT EXISTS usage_limits(course TEXT PRIMARY KEY REFERENCES courses(id),single REAL NOT NULL,daily REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS teaching_jobs(id TEXT PRIMARY KEY,course TEXT NOT NULL,digest TEXT NOT NULL,result TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS jobs_course ON teaching_jobs(course);
     CREATE TABLE IF NOT EXISTS planner(id INTEGER PRIMARY KEY,revision INTEGER,data TEXT);
     INSERT OR IGNORE INTO planner VALUES(1,0,'{}');
     CREATE TABLE IF NOT EXISTS current(singleton INTEGER PRIMARY KEY CHECK(singleton=1),course TEXT);
@@ -116,7 +157,19 @@ export function openCourses(data,afterWrite=()=>{}){
     COMMIT;`)
   const active=()=>sql('SELECT course FROM current').get().course
   const list=()=>({active:active(),courses:sql('SELECT id,name,writable FROM courses ORDER BY rowid').all()})
-  function register({name,path,writable=false}){
+  function agentInfo(id){
+    const row=sql('SELECT provider,last_connection,resume_policy FROM agents WHERE course=?').get(id)
+    return {provider:row?.provider??null,available:false,status:row?.provider?'on_demand':'not_connected',
+      lastConnection:row?.last_connection??null,resumePolicy:row?.resume_policy??'auto'}
+  }
+  function bind(id,provider){
+    requireOk(['codex','dsh'].includes(provider),'请选择 Codex 或 DSH。')
+    const duplicate=!sql('INSERT INTO agents(course,provider) VALUES(?,?) ON CONFLICT(course) DO NOTHING').run(id,provider).changes
+    const agent=agentInfo(id)
+    requireOk(agent.provider===provider,'课程已绑定其他智能体，不能切换。',409)
+    return {agent,duplicate}
+  }
+  function register({name,path,writable=false,provider}){
     requireOk(typeof name==='string' && name.trim() && name.length<=80 && !/[\\/:]/.test(name),'请输入简短、无路径的课程名称。')
     requireOk(typeof path==='string' && isAbsolute(path) && !/^[\\/]{2}/.test(path),'请使用本机课程目录的绝对路径。')
     const root=resolve(path)
@@ -125,10 +178,16 @@ export function openCourses(data,afterWrite=()=>{}){
     const existing=sql('SELECT * FROM courses WHERE identity=? OR name=? OR path=?').get(fingerprint,name.trim(),root)
     if(existing){
       fail(existing.identity===fingerprint && existing.name===name.trim() && existing.writable===Number(writable===true),'课程名称、目录或权限冲突。')
+      if(provider!==undefined)requireOk(agentInfo(existing.id).provider===provider,'已有课程请在课程页核对绑定。',409)
       return {id:existing.id,duplicate:true}
     }
     const id=randomUUID()
-    sql('INSERT INTO courses VALUES(?,?,?,?,?)').run(id,name.trim(),root,fingerprint,Number(writable===true))
+    db.exec('BEGIN IMMEDIATE')
+    try{
+      sql('INSERT INTO courses VALUES(?,?,?,?,?)').run(id,name.trim(),root,fingerprint,Number(writable===true))
+      if(provider!==undefined)bind(id,provider)
+      db.exec('COMMIT')
+    }catch(e){db.exec('ROLLBACK');throw e}
     return {id,duplicate:false}
   }
   function lookup(id){
@@ -193,6 +252,8 @@ export function openCourses(data,afterWrite=()=>{}){
     requireOk(courseId && active()===courseId,'课程已切换，请重新读取当前课程。',403)
     const row=lookup(courseId)
     recover(row)
+    if(action==='bind_agent')return bind(courseId,input.provider)
+    if(action==='agent_status')return agentInfo(courseId)
     if(action==='permission'){
       requireOk(typeof input.writable==='boolean','请选择读取或保存权限。')
       sql('UPDATE courses SET writable=? WHERE id=?').run(Number(input.writable),courseId)
@@ -201,6 +262,15 @@ export function openCourses(data,afterWrite=()=>{}){
     if(action==='get_course_context'){
       const info=inspect(row,unit)
       const {rules,legacy,unitMarkdown,route,...summary}=info
+      if(input.preferenceRevision!==undefined){
+        const revision=input.preferenceRevision
+        requireOk(Number.isSafeInteger(revision) && revision>=0 && revision<info.preferences.revision,'请选择已有的历史版本。')
+        const raw=read(row.path,'.review/preference-history.jsonl')??''
+        const entry=parseFile(raw,s=>s.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line)).findLast(e=>e.revision===revision+1))
+        const parsed=preference.safeParse(entry?.before)
+        requireOk(parsed.success,'该版本没有可用的偏好记录。')
+        return {courseId,revision,overrides:parsed.data}
+      }
       const sections={rules,legacy,unitMarkdown,route}
       if(input.document){
         const text=sections[input.document]
@@ -208,7 +278,8 @@ export function openCourses(data,afterWrite=()=>{}){
         requireOk(Object.hasOwn(sections,input.document) && Number.isSafeInteger(offset) && offset>=0,'资料定位无效。')
         return {text:text?.slice(offset,offset+6000)??'',next:(text?.length??0)>offset+6000?offset+6000:null}
       }
-      return {...summary,courseId,name:row.name,writable:!!row.writable,
+      return {...summary,courseId,agent:agentInfo(courseId),name:row.name,writable:!!row.writable,
+        preferencePreview:info.preferences.overrides.teaching?preview(info.preferences.overrides.teaching):[],
         sizes:Object.fromEntries(Object.entries(sections).map(([k,v])=>[k,v?.length??0])),
         unitPreview:unitMarkdown?.slice(-1200),routePreview:route?.slice(0,1200)}
     }
@@ -239,13 +310,26 @@ export function openCourses(data,afterWrite=()=>{}){
       if(action==='set_preferences'){
         const old=info.preferences
         fail(input.expectedRevision===old.revision,'偏好已更新，请重新读取。')
-        const updates=preference.strict().safeParse(input.overrides)
+        const updates=preference.safeParse(input.overrides)
         requireOk(updates.success,'偏好内容无效。')
         const overrides={...old.overrides}
+        // Preserve legacy extension keys, never let a client add or edit them.
+        for(const k of Object.keys(updates.data)){
+          if(!Object.hasOwn(preference.shape,k))
+            requireOk(Object.hasOwn(overrides,k) && JSON.stringify(overrides[k])===JSON.stringify(updates.data[k]),'未知的偏好字段。')
+        }
+        if(updates.data.teaching!==undefined){
+          if(Object.keys(updates.data.teaching).length)overrides.teaching=updates.data.teaching
+          else delete overrides.teaching
+        }
         for(const k of ['speed','notes','practice','chapterExam']){
           if(updates.data[k]===undefined)delete overrides[k]
           else overrides[k]=updates.data[k]
         }
+        const differences=conflicts(locked.rules,old.overrides,overrides)
+        const confirmation=digest(JSON.stringify([row.id,old.revision,locked.rules,overrides]))
+        if(differences.length && input.confirmedRulesDigest!==confirmation)
+          return {saved:false,requiresConfirmation:true,differences,confirmation}
         const next={...old,revision:old.revision+1,overrides}
         const history=read(row.path,'.review/preference-history.jsonl')??''
         const entry={updatedAt:now,revision:next.revision,scope:'course',before:old.overrides,after:overrides}
@@ -288,6 +372,19 @@ export function openCourses(data,afterWrite=()=>{}){
     return {revision:current.revision,config:JSON.parse(current.data)}
   }
   if(!stat(join(data,'.courses-ready')))writeFileSync(join(data,'.courses-ready'),'1',{flag:'wx',flush:true})
-  return {run,active,select,lookup,report,settings,close:()=>db.close()}
+  const jobs={
+    history:(course,since)=>sql("SELECT result FROM teaching_jobs WHERE course=? AND json_extract(result,'$.started')>=? ORDER BY rowid DESC").iterate(course,since),
+    limits:course=>sql('SELECT single,daily FROM usage_limits WHERE course=?').get(course),
+    setLimits:(course,single,daily)=>sql('INSERT INTO usage_limits VALUES(?,?,?) ON CONFLICT(course) DO UPDATE SET single=excluded.single,daily=excluded.daily').run(course,single,daily),
+    get:(course,id)=>id?sql('SELECT * FROM teaching_jobs WHERE course=? AND id=?').get(course,id):
+      sql('SELECT * FROM teaching_jobs WHERE course=? ORDER BY rowid DESC LIMIT 1').get(course),
+    add:(course,id,digest,result)=>sql('INSERT INTO teaching_jobs VALUES(?,?,?,?)').run(id,course,digest,JSON.stringify(result)),
+    update:(course,result)=>sql('UPDATE teaching_jobs SET result=? WHERE course=? AND id=?').run(JSON.stringify(result),course,result.id),
+    interrupted:()=>sql("SELECT course,result FROM teaching_jobs WHERE json_extract(result,'$.state')='running'").all(),
+    next:(course,lesson)=>sql("SELECT result FROM teaching_jobs WHERE course=? AND json_extract(result,'$.sourceLesson')=? AND json_extract(result,'$.kind')='next' AND json_extract(result,'$.state')='done' ORDER BY rowid DESC LIMIT 1").get(course,lesson),
+    thread:course=>sql('SELECT session_ref FROM agents WHERE course=?').get(course)?.session_ref,
+    connect:(course,id)=>sql("UPDATE agents SET session_ref=?,last_connection=? WHERE course=? AND provider IN ('codex','dsh')").run(id,new Date().toISOString(),course)
+  }
+  return {jobs,run,active,select,lookup,report,settings,close:()=>db.close()}
   }catch(error){db.close();throw error}
 }

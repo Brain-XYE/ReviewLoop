@@ -8,8 +8,10 @@ import { start,mcp,set } from './helpers.mjs'
 test('Windows 浏览器与 stdio MCP · 交卷、附件、版本、重启、备份恢复',{timeout:100000},async t=>{
   const service=await start(t)
   const {rpc,call}=mcp(t,service.env)
-  assert.equal((await rpc('initialize')).serverInfo.version,'1.0.0')
-  assert.equal((await rpc('tools/list')).tools.length,19)
+  assert.equal((await rpc('initialize')).serverInfo.version,'2.0.0')
+  const names=(await rpc('tools/list')).tools.map(t=>t.name)
+  assert.ok(names.includes('get_learning_inbox'))
+  assert.equal(new Set(names).size,names.length)
   const put=()=>call('import_question_set',{questionSet:set})
   assert.equal((await put()).structuredContent.duplicate,false)
   assert.equal((await put()).structuredContent.duplicate,true)
